@@ -1,5 +1,9 @@
 # Raspberry Pi 5 benchmarks
 
+See [four-core performance and CPU efficiency](pi5-four-core.md) for the current engine. The measurements below cover the [original release](https://github.com/patrickp02/tinyllm-engine/tree/b259d49fa825ce7c94a576b4c209f653e19c8d8f).
+
+## Original engine results
+
 Two runs on a Raspberry Pi 5 Model B with a BCM2712 CPU and 64-bit Debian 12 measured different questions. [The paired run](pi5-llama-cpp.csv) compares two engines. [The model sweep](pi5-smollm.csv) compares checkpoints and settings within tinyllm-engine. Timing varies between runs. The CSV label `TinyLLM` in the engine column refers to this runtime.
 
 ## SmolLM-135M-Instruct vs llama.cpp
