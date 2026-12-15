@@ -2,7 +2,18 @@
 
 A standalone C++20 inference engine for Raspberry Pi 5. It runs SmolLM-135M and SmolLM2-135M-Instruct on the CPU with INT8 weights and activations, Arm NEON dot products, streaming chat and batches of up to four prompts. The Pi needs only the executable and a converted model for inference.
 
-[Run on a Pi 5](#run-on-a-pi-5) | [Model support](#model-support) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
+[Run on a Pi 5](#run-on-a-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Model support](#model-support) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
+
+## Peak RAM on Raspberry Pi 5
+
+With four simultaneous chats, tinyllm-engine used **337 MiB less peak RAM** than llama.cpp. Both ran SmolLM-135M-Instruct on four CPU threads with the same short prompts.
+
+| Workload | tinyllm-engine | llama.cpp b13298 | RAM saved | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| One chat | 138.3 MiB | 347.9 MiB | 209.5 MiB | **60.2%** |
+| Four simultaneous chats | 148.7 MiB | 485.4 MiB | 336.8 MiB | **69.4%** |
+
+These [measurements](benchmarks/pi5-efficiency.csv) show peak resident memory (RSS) for each process, including model loading and runtime buffers. Longer conversations can use more RAM as the key/value cache fills. The [benchmark notes](benchmarks/pi5-four-core.md#cpu-efficiency) cover the test setup and memory metric.
 
 ## Raspberry Pi 5 performance
 
