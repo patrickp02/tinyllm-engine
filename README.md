@@ -2,7 +2,7 @@
 
 A standalone C++20 inference engine for Raspberry Pi 5. It runs SmolLM-135M and SmolLM2-135M-Instruct on the CPU with INT8 weights and activations, Arm NEON dot products, streaming chat and batches of up to four prompts. The Pi needs only the executable and a converted model for inference.
 
-[Run on a Pi 5](#run-on-a-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Model support](#model-support) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
+[Run on a Pi 5](#run-on-a-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Model support](#model-support) | [Optimization history](benchmarks/optimization-history.md) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
 
 ## Peak RAM on Raspberry Pi 5
 
