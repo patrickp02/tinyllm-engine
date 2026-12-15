@@ -1,0 +1,16 @@
+model,embedding,batch,threads,share_prefix,aggregate_tok_s,per_stream_tok_s,median_first_token_ms,decode_only_tok_s,peak_rss_mib
+SmolLM-135M,int8,1,1,n/a,89.73,89.73,33.00,95.60,137.05
+SmolLM-135M,int8,4,1,on,234.91,58.73,101.75,279.49,144.03
+SmolLM-135M-Instruct,int8,1,1,n/a,71.26,71.26,105.07,89.33,138.03
+SmolLM-135M-Instruct,int8,1,2,n/a,66.24,66.24,111.92,82.94,138.06
+SmolLM-135M-Instruct,int8,1,4,n/a,54.33,54.33,139.65,68.81,136.75
+SmolLM-135M-Instruct,int8,4,1,on,174.32,43.58,225.35,243.03,148.53
+SmolLM-135M-Instruct,int8,4,2,on,158.13,39.53,248.16,221.70,147.66
+SmolLM-135M-Instruct,int8,4,4,on,130.94,32.73,324.93,190.79,147.34
+SmolLM-135M-Instruct,int8,4,1,off,145.02,36.25,375.13,247.16,148.05
+SmolLM-135M-Instruct,fp32,1,1,n/a,71.95,71.95,104.70,90.56,144.61
+SmolLM-135M-Instruct,fp32,4,1,on,174.66,43.66,223.77,244.79,156.55
+SmolLM2-135M-Instruct,int8,1,1,n/a,72.52,72.52,102.05,90.95,137.55
+SmolLM2-135M-Instruct,int8,4,1,on,174.41,43.60,225.42,243.11,147.53
+TinyLLM,fp32,1,1,n/a,108.21,108.21,61.43,131.99,106.14
+TinyLLM,fp32,4,1,on,283.20,70.80,134.33,389.78,110.06

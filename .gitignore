@@ -1,0 +1,13 @@
+/tinyllm
+/build/
+/artifacts/
+/.venv/
+__pycache__/
+*.bin
+*.gguf
+*.safetensors
+*.exe
+*.log
+*.o
+*.tar.gz
+.env
