@@ -11,7 +11,6 @@
 #endif
 
 constexpr int head = 64;
-constexpr int prompt_block = 48;
 struct Shape {
     int dim, width, layers, kv, vocab, context;
 };
@@ -120,8 +119,8 @@ inline float quantize(const float* x, int8_t* q, int cols) {
 
 // Each cache line holds four rows of 16 weights. Load it once for all active tokens.
 template<int N>
-inline void dot_tile(const Matrix& m, int row, int cols, const int8_t (*q)[max_width],
-                     const float* scales, float* out, int rows) {
+inline void dot_tile(const Matrix& m, int row, int cols, const int8_t (&q)[N][max_width],
+                     const float (&scales)[N], float* out, int rows) {
     const int8_t* w = m.weights + row * cols;
 #if PI_SDOT
     int32x4_t sums[N][4] = {};
@@ -176,45 +175,17 @@ inline void hadamard(float* x, int size) {
     }
 }
 
-// N is fixed during decoding. N == 0 handles a variable-size prompt block.
-// Each worker uses a weight tile for every group of four tokens while the
-// tile is still hot, including a two- or one-token tail without padding.
 template<int N>
 void project(const Matrix& m, int rows, int cols, float* input, float* output, Workers& team,
-             bool transform = false, int count = N) {
-    constexpr int capacity = N ? N : prompt_block;
-    alignas(64) int8_t q[capacity][max_width];
-    float scales[capacity];
-    auto prepare = [&](int n) {
-        if (transform) hadamard(input+n*cols, cols);
-        scales[n] = quantize(input+n*cols, q[n], cols);
-    };
-    if constexpr (N == 1 || N == 2) {
-        for (int i = 0; i < N; ++i) prepare(i);
-    } else {
-        team.each(count, prepare);
-    }
-    auto stripe = [&](int begin, int end) {
-        for (int tile = begin; tile < end; ++tile) {
-            if constexpr (N) {
-                dot_tile<N>(m, tile*4, cols, q, scales, output, rows);
-            } else {
-                int i = 0;
-                for (; i+4 <= count; i += 4)
-                    dot_tile<4>(m, tile*4, cols, q+i, scales+i, output+i*rows, rows);
-                if (i+2 <= count) {
-                    dot_tile<2>(m, tile*4, cols, q+i, scales+i, output+i*rows, rows);
-                    i += 2;
-                }
-                if (i < count)
-                    dot_tile<1>(m, tile*4, cols, q+i, scales+i, output+i*rows, rows);
-            }
-        }
-    };
-    // 12 tiles divide evenly across the four cores for every SmolLM
-    // projection, with no shared output cache lines at chunk boundaries.
-    if constexpr (N) team.distribute(rows/4, 12, stripe);
-    else team.run(rows/4, stripe);
+             bool transform = false) {
+    if (transform) hadamard(input, N*cols);
+    alignas(64) int8_t q[N][max_width];
+    float scales[N];
+    for (int n = 0; n < N; ++n) scales[n] = quantize(input+n*cols, q[n], cols);
+    team.run(rows / 4, [&](int begin, int end) {
+        for (int tile = begin; tile < end; ++tile)
+            dot_tile<N>(m, tile*4, cols, q, scales, output, rows);
+    });
 }
 
 inline void rotate(float* x, int size, const float* cosine, const float* sine) {
@@ -245,18 +216,14 @@ struct Session {
     int length = 0;
 };
 
-template<int dim, int kv>
-inline void store_kv(float* qkv, float* history, int pos, const Model& model) {
+template<int dim, int kv, int context>
+inline void attention(float* qkv, float* history, int pos, float* out, const Model& model) {
     const auto* cs = model.cosine + pos*32;
     const auto* sn = model.sine + pos*32;
     rotate(qkv, dim, cs, sn);
     rotate(qkv + dim, kv, cs, sn);
     std::copy_n(qkv + dim, kv, history + pos*2*kv);
     std::copy_n(qkv + dim + kv, kv, history + pos*2*kv + kv);
-}
-
-template<int dim, int kv, int context>
-inline void attention(const float* qkv, const float* history, int pos, float* out) {
     float scores[context];
     for (int h = 0; h < dim/head; ++h) {
         const float* q = qkv + h*head;
@@ -291,133 +258,98 @@ inline void attention(const float* qkv, const float* history, int pos, float* ou
     }
 }
 
-// Decode up to four independent streams, or prefill a block of positions
-// from one or more streams without computing unused vocabulary logits.
+// A batch can represent independent sessions or successive prompt positions.
+// Attention visits the latter in causal order before advancing the next layer.
 struct Engine {
     const Model& model;
     Workers team;
     Engine(const Model& m, int threads) : model(m), team(threads) {}
     static constexpr int max_dim = std::max(tiny.dim, smol.dim);
     static constexpr int max_qkv = std::max(tiny.dim + 2*tiny.kv, smol.dim + 2*smol.kv);
-    alignas(64) float x[prompt_block*max_dim], temp[prompt_block*max_dim], y[prompt_block*max_dim];
-    alignas(64) float qkv[prompt_block*max_qkv], gates[prompt_block*2*max_width], hidden[prompt_block*max_width];
-    alignas(64) float last[4*max_dim];
-    alignas(64) float logits[4*std::max(tiny.vocab, smol.vocab)];
+    alignas(64) float x[4*max_dim], temp[4*max_dim], y[4*max_dim], qkv[4*max_qkv];
+    alignas(64) float gates[4*2*max_width], hidden[4*max_width], logits[4*std::max(tiny.vocab, smol.vocab)];
 
     template<int N>
-    void step(Session** sessions, const int* ids) {
-        static_assert(N == 1 || N == 2 || N == 4);
-        dispatch<N>(sessions, ids, N);
+    void step(Session** sessions, const int* ids, bool need_logits) {
+        if (model.tokenizer.format == Format::Tiny) forward<N, tiny>(sessions, ids, need_logits);
+        else forward<N, smol>(sessions, ids, need_logits);
     }
 
-private:
-    template<int N>
-    void dispatch(Session** sessions, const int* ids, int count) {
-        if (model.tokenizer.format == Format::Tiny) forward<N, tiny>(sessions, ids, count);
-        else forward<N, smol>(sessions, ids, count);
-    }
-
+    // Specialize the inner loops for both shapes, including the GQA group size.
     template<int N, Shape S>
-    void forward(Session** sessions, const int* ids, int count) {
-        constexpr int dim = S.dim, width = S.width, kv = S.kv, context = S.context;
-        constexpr int stride = dim+2*kv;
-        int positions[prompt_block];
-        for (int n = 0; n < count; ++n) {
-            if (sessions[n]->length >= context || ids[n] < 0 || ids[n] >= S.vocab)
+    void forward(Session** sessions, const int* ids, bool need_logits) {
+        constexpr int dim = S.dim, width = S.width, kv = S.kv, context = S.context, vocab = S.vocab;
+        int positions[N];
+        for (int n = 0; n < N; ++n) {
+            if (sessions[n]->length >= context || ids[n] < 0 || ids[n] >= vocab)
                 throw std::runtime_error("Invalid token or context overflow");
             positions[n] = sessions[n]->length++;
             model.lookup(ids[n], x+n*dim);
         }
         for (int l = 0; l < S.layers; ++l) {
             const auto& b = model.blocks[l];
-            auto history = [&](int n) { return sessions[n]->cache.get()+l*context*2*kv; };
-            for (int i = 0; i < count*dim; i += dim) normalize<dim>(x+i, b.attn_norm, temp+i);
-            project<N>(b.qkv, stride, dim, temp, qkv, team, model.rotate_inputs, count);
-            // Populate every key/value first. Queries can then run in parallel
-            // because each one reads only through its own causal position.
-            for (int n = 0; n < count; ++n)
-                store_kv<dim, kv>(qkv+n*stride, history(n), positions[n], model);
-            team.each(count, [&](int n) {
-                attention<dim, kv, context>(qkv+n*stride, history(n), positions[n], temp+n*dim);
-            });
-            project<N>(b.proj, dim, dim, temp, y, team, model.rotate_inputs, count);
-            for (int i = 0; i < count*dim; ++i) x[i] += y[i];
-            for (int i = 0; i < count*dim; i += dim) normalize<dim>(x+i, b.ffn_norm, temp+i);
-            project<N>(b.gate_up, 2*width, dim, temp, gates, team, model.rotate_inputs, count);
-            // Even a single decoding stream has enough SwiGLU work for
-            // all cores. Split at 64-channel boundaries within each token.
-            team.each(count*(width/64), [&](int block) {
-                int n = block / (width/64);
-                const float* gate = gates + n*width + block*64;
-                for (int j = 0; j < 64; ++j)
-                    hidden[block*64+j] = gate[j] / (1.f + std::exp(-gate[j])) * gate[j+width];
-            });
-            project<N>(b.down, dim, width, hidden, y, team, model.rotate_inputs, count);
-            for (int i = 0; i < count*dim; ++i) x[i] += y[i];
+            for (int i = 0; i < N*dim; i += dim) normalize<dim>(x+i, b.attn_norm, temp+i);
+            project<N>(b.qkv, dim+2*kv, dim, temp, qkv, team, model.rotate_inputs);
+            for (int n = 0; n < N; ++n)
+                attention<dim, kv, context>(qkv+n*(dim+2*kv), sessions[n]->cache.get()+l*context*2*kv, positions[n], temp+n*dim, model);
+            project<N>(b.proj, dim, dim, temp, y, team, model.rotate_inputs);
+            for (int i = 0; i < N*dim; ++i) x[i] += y[i];
+            for (int i = 0; i < N*dim; i += dim) normalize<dim>(x+i, b.ffn_norm, temp+i);
+            project<N>(b.gate_up, 2*width, dim, temp, gates, team, model.rotate_inputs);
+            for (int n = 0; n < N; ++n) {
+                const float* gate = gates + n*2*width;
+                for (int j = 0; j < width; ++j)
+                    hidden[n*width+j] = gate[j] / (1.f + std::exp(-gate[j])) * gate[j+width];
+            }
+            project<N>(b.down, dim, width, hidden, y, team, model.rotate_inputs);
+            for (int i = 0; i < N*dim; ++i) x[i] += y[i];
         }
-        if constexpr (N) emit<N>(x);
+        if (need_logits) {
+            for (int i = 0; i < N*dim; i += dim) normalize<dim>(x+i, model.norm, temp+i);
+            project<N>(model.output, vocab, dim, temp, logits, team);
+        }
     }
 
-    template<int N>
-    void emit(const float* states) {
-        for (int i = 0; i < N*model.dim; i += model.dim) {
-            if (model.dim == tiny.dim) normalize<tiny.dim>(states+i, model.norm, temp+i);
-            else normalize<smol.dim>(states+i, model.norm, temp+i);
-        }
-        project<N>(model.output, model.vocab, model.dim, temp, logits, team);
-    }
-
-public:
     std::vector<Session> sessions(int count) const {
         std::vector<Session> result;
         for (int i = 0; i < count; ++i) result.emplace_back(model);
         return result;
     }
 
-    // Include each prompt's last token in the block. Keep just its final
-    // hidden state for the vocabulary projection rather than running the
-    // entire network again for the first decision.
-    template<int N>
-    void prefill_batch(Session** batch, const Tokens* inputs, bool share, int cached = 0) {
-        static_assert(N == 1 || N == 2 || N == 4);
-        if (cached < 0 || cached > batch[0]->length || (N > 1 && cached))
-            throw std::runtime_error("Invalid cached prefix");
-        Session* pending[prompt_block];
-        int tokens[prompt_block], final_index[prompt_block], count = 0;
-        auto flush = [&] {
-            if (!count) return;
-            dispatch<0>(pending, tokens, count);
-            for (int i = 0; i < count; ++i)
-                if (final_index[i] >= 0)
-                    std::copy_n(x+i*model.dim, model.dim, last+final_index[i]*model.dim);
-            count = 0;
-        };
-        for (int n = 0; n < N; ++n) {
-            auto& session = *batch[n];
-            session.length = cached;
-            if (inputs[n].size() <= size_t(cached) || inputs[n].size() > size_t(model.context))
-                throw std::runtime_error("Invalid prefill length");
+    // Copy only complete, identical prompt positions. The last token of each
+    // prompt still runs through the batched output projection.
+    void prefill_batch(std::vector<Session>& batch, const Tokens* inputs, int* ids, bool share) {
+        for (size_t n = 0; n < batch.size(); ++n) {
+            auto& session = batch[n];
+            session.length = 0;
             if (share && n) {
-                // Leave at least the last token to generate its hidden state.
-                int limit = std::min(inputs[0].size(), inputs[n].size()-1);
+                int limit = std::min(inputs[0].size(), inputs[n].size()) - 1;
                 while (session.length < limit && inputs[0][session.length] == inputs[n][session.length])
                     ++session.length;
                 for (int l = 0; l < model.layers && session.length; ++l) {
                     int offset = l * model.context * 2 * model.kv;
-                    std::copy_n(batch[0]->cache.get()+offset, session.length * 2 * model.kv,
+                    std::copy_n(batch[0].cache.get()+offset, session.length * 2 * model.kv,
                                 session.cache.get()+offset);
                 }
             }
-            // Pack disjoint suffixes together, retaining per-session positions.
-            for (size_t i = session.length; i < inputs[n].size(); ++i) {
-                pending[count] = &session;
-                final_index[count] = i+1 == inputs[n].size() ? n : -1;
-                tokens[count++] = inputs[n][i];
-                if (count == prompt_block) flush();
-            }
-            if (share && !n && N > 1) flush();
+            prefill(session, inputs[n], session.length);
+            ids[n] = inputs[n].back();
         }
-        flush();
-        emit<N>(last);
+    }
+
+    void prefill(Session& session, const Tokens& prompt, size_t begin = 0) {
+        Session* repeat[4] = {&session, &session, &session, &session};
+        while (begin + 4 < prompt.size()) {
+            step<4>(repeat, prompt.data()+begin, false);
+            begin += 4;
+        }
+        if (begin + 2 < prompt.size()) {
+            step<2>(repeat, prompt.data()+begin, false);
+            begin += 2;
+        }
+        while (begin + 1 < prompt.size()) {
+            step<1>(repeat, prompt.data()+begin, false);
+            ++begin;
+        }
     }
 };

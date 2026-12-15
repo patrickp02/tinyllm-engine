@@ -2,31 +2,30 @@
 
 A standalone C++20 inference engine for Raspberry Pi 5. It runs SmolLM-135M and SmolLM2-135M-Instruct on the CPU with INT8 weights and activations, Arm NEON dot products, streaming chat and batches of up to four prompts. The Pi needs only the executable and a converted model for inference.
 
-[Run on a Pi 5](#run-on-a-pi-5) Ã‚Â· [Model support](#model-support) Ã‚Â· [Benchmark details](benchmarks/pi5-four-core.md) Ã‚Â· [C++ engine](src/engine.h)
+[Run on a Pi 5](#run-on-a-pi-5) · [Model support](#model-support) · [Benchmark details](benchmarks/README.md) · [C++ engine](src/engine.h)
 
-## Four-core Pi 5 results
+## Raspberry Pi 5 performance
 
-With **four CPU threads** on SmolLM-135M-Instruct, this branch led llama.cpp b13298 by **15.3% for one prompt** and **16.2% for four simultaneous prompts**. Both engines processed identical input IDs and made 32 greedy decisions per prompt. Throughput includes prefill.
+On one CPU thread, tinyllm-engine processed **15.2% more tokens/s for one chat** and **31.0% more across four simultaneous chats** than llama.cpp. Both engines used the same SmolLM-135M-Instruct checkpoint and identical tokenized prompts. Rates include prompt processing.
 
-| Workload | Original engine | This branch | llama.cpp |
-| --- | ---: | ---: | ---: |
-| One chat | 55.80 tok/s | **75.51 tok/s** | 65.49 tok/s |
-| Four chats combined | 136.18 tok/s | **236.15 tok/s** | 203.30 tok/s |
-| First token, one chat | 135.62 ms | **30.96 ms** | 46.63 ms |
-| First token, four chats | 297.47 ms | **65.91 ms** | 104.74 ms |
+| One CPU thread | tinyllm-engine | llama.cpp b13298 |
+| --- | ---: | ---: |
+| Single chat | **72.02 tok/s** | 62.50 tok/s |
+| Single chat, decode only | **90.93 tok/s** | 80.19 tok/s |
+| Single chat, median first token | **102.39 ms** | 131.23 ms |
+| Four chats, combined | **176.07 tok/s** | 134.43 tok/s |
+| Four chats, median first token | **223.36 ms** | 294.87 ms |
 
-The original engine was measured before tuning. The two other columns report medians across three paired passes. The first four-chat pair overlapped an undervoltage event. TinyLLM lost that pair by 1% and won the other two. All passes are included. The engines use different 8-bit formats. These are short-prompt speed measurements with no quality comparison.
+**With more CPU threads, llama.cpp pulled ahead.** The fastest settings confirmed over three rounds gave nearly equal single-chat throughput. For four chats, llama.cpp delivered 17.5% more tokens/s.
 
-**CPU efficiency.** A separate instrumented run measured process CPU time across all worker threads. Four threads delivered the shortest time to first token. Two threads delivered nearly the same four-chat throughput with about half the Pi's CPU capacity.
+| Workload | tinyllm-engine | llama.cpp b13298 |
+| --- | ---: | ---: |
+| Single chat | 72.02 tok/s · 1 thread | **72.53 tok/s** · 2 threads |
+| Four chats, combined | 176.07 tok/s · 1 thread | **206.94 tok/s** · 4 threads |
 
-| Four simultaneous chats | Combined tok/s | CPU use across Pi | Tokens per CPU-second |
-| --- | ---: | ---: | ---: |
-| TinyLLM, 2 threads | 239.76 | 49.7% | 120.01 |
-| llama.cpp, 2 threads | 199.09 | 49.6% | 100.98 |
-| TinyLLM, 4 threads | 242.09 | 92.6% | 64.29 |
-| llama.cpp, 4 threads | 207.28 | 93.7% | 55.56 |
+Each round used eight short prompts and 32 greedy decisions per prompt. The engines use different 8-bit formats, W8/A8 with a Walsh-Hadamard transform and GGUF Q8_0 respectively. These measurements cover speed on this workload. They do not establish equivalent output quality or long-context performance.
 
-[Four-core measurements and method](benchmarks/pi5-four-core.md) Â· [CPU comparison CSV](benchmarks/pi5-efficiency.csv) Â· [Speed comparison CSV](benchmarks/pi5-four-core.csv) Â· [Original benchmarks](benchmarks/README.md)
+[Comparison CSV](benchmarks/pi5-llama-cpp.csv) · [Model and optimization sweep](benchmarks/pi5-smollm.csv) · [Method and limitations](benchmarks/README.md)
 
 ## Run on a Pi 5
 
@@ -35,7 +34,7 @@ The original engine was measured before tuning. The two other columns report med
 Use Python 3.11 or newer in a virtual environment. The converter reads a local Hugging Face snapshot and writes a 130.74 MiB model with its tokenizer plus a separate reference file for validation.
 
 ```bash
-git clone --branch codex/pi5-four-core https://github.com/patrickp02/tinyllm-engine.git
+git clone https://github.com/patrickp02/tinyllm-engine.git
 cd tinyllm-engine
 python -m venv .venv
 source .venv/bin/activate
@@ -88,7 +87,7 @@ For a different SmolLM checkpoint, change the download name and use its [matchin
 
 ## How it works
 
-- [Projection kernels](src/engine.h) load four rows of 16 signed bytes per tile. One load serves up to four positions at a time. Prefill reuses the tile across a block of up to 48 positions. Decode supports up to four independent streams.
+- [Projection kernels](src/engine.h) load four rows of 16 signed bytes per tile. One load serves up to four prompt positions or four independent decoding streams.
 - [The converter](export.py) rotates 64-channel blocks of projection weights before quantization. The runtime applies the same normalized transform to inputs to reduce the impact of large activation outliers. The tied output head stays in its original basis.
 - The default model reads token embeddings from the INT8 output tiles, saving 108 MiB on disk. Pass `--fp32-embedding` to the converter to keep a separate floating-point table.
 - Each conversation has its own key/value cache. Within a batch, matching initial tokens can reuse the first prompt's cached states. Pass `--no-share-prefix` to disable this optimization.
