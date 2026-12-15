@@ -1,0 +1,225 @@
+item,question,answer,positions,source,source_hit,fp32_kv,fp32_kv_hit,fp32_kv_agree,fp16_kv,fp16_kv_hit,fp16_kv_agree
+1,How are you today?,,32,I'm doing well. I'm 25 years old. I'm a bit of a worrier. I've been feeling really anxious about the future.,,I'm having a bit of a bad day. I'm feeling a bit overwhelmed and stressed out.,,27,I'm doing well. I'm 25 years old.,,28
+2,What color is a ripe banana?,,22,"The ripe banana is a juicy, sweet, and slightly sweet fruit that's a popular snack or dessert.",,"The ripe banana is a juicy, sweet, and slightly sweet fruit that's often referred to as a ""banana"" or ""banana fruit."" It's",,20,"The ripe banana is a juicy, sweet, and slightly sweet fruit that's often referred to as a ""banana"" or ""banana fruit."" It's",,20
+3,Give me three ways to keep a houseplant healthy.,,32,"Here are three ways to keep a houseplant healthy:
+
+1. **Watering**: Water your houseplant when the top 2-3 inches of soil",,"Here are three ways to keep a houseplant healthy:
+
+1. **Watering**: Water your plant when the top 2-3 inches of soil feel",,31,"Here are three ways to keep a houseplant healthy:
+
+1. **Watering**: Water your plant when the top 1-2 inches of soil feel",,31
+4,Explain why the sky is blue in simple words.,,32,"The sky is indeed blue because of a process called Rayleigh scattering, which occurs when sunlight passes through the atmosphere. The atmosphere scatters short-wavelength light",,"The sky is indeed blue because of a process called Rayleigh scattering, which is a natural phenomenon that occurs when sunlight interacts with the Earth's atmosphere. Here's",,30,"The sky is indeed blue! It's because of a process called Rayleigh scattering, which occurs when sunlight interacts with the Earth's atmosphere. Here's how it",,30
+5,Write a short story about a dog named Milo.,,32,Milo was a golden retriever with a fluffy coat and a wagging tail that never stopped. He lived with his human family in a cozy little house,,Milo was a golden retriever with a fluffy coat and a wagging tail that never stopped. He lived with his human family in a cozy little house,,32,Milo was a golden retriever with a fluffy coat and a wagging tail that never stopped. He lived with his human family in a cozy little house,,32
+6,How do I make scrambled eggs?,,32,"The classic scrambled egg! Here's a step-by-step guide to making scrambled eggs:
+
+**Ingredients:**
+
+* 1 large egg
+",,"The classic scrambled egg! Here's a step-by-step guide to making scrambled eggs:
+
+**Ingredients:**
+
+* 1 large egg
+",,32,"The classic scrambled egg! Here's a step-by-step guide to making scrambled eggs:
+
+**Ingredients:**
+
+* 1 large egg
+",,32
+7,What is the difference between a river and a lake?,,32,"A river and a lake are both forms of water that flow from one place to another, but they have some key differences. Here are the main differences:
+",,"A river and a lake are both forms of water that flow from one place to another, but they have some key differences. Here are the main differences:
+",,32,"A river and a lake are both forms of water that flow from one place to another, but they have some key differences. Here are the main differences:
+",,32
+8,Count from one to ten.,,8,The answer is 10.,,The answer is 10.,,8,The answer is 10.,,8
+9,"What is 7 plus 5? Reply with just the answer, using digits for numbers.",12,32,"The answer is 7.
+
+Here is the solution:
+
+```
+7 + 5 = 11
+```
+
+The answer is",0,The answer is 10.,0,30,The answer is 12.,1,28
+10,"What is 17 minus 9? Reply with just the answer, using digits for numbers.",8,8,The answer is 17.,0,The answer is 17.,0,8,The answer is 17.,0,8
+11,"What is 6 times 7? Reply with just the answer, using digits for numbers.",42,8,The answer is 12.,0,The answer is 12.,0,8,The answer is 12.,0,8
+12,"What is 24 divided by 3? Reply with just the answer, using digits for numbers.",8,32,"The answer is 24.
+
+Here is the solution:
+
+**24 divided by 3** = 24
+
+**2",0,"The answer is 24.
+
+The answer is 24 because 24 divided by 3 is 24.",0,31,"The answer is 24.
+
+Here is the solution:
+
+**24 divided by 3** = 24
+
+**2",0,32
+13,"How many minutes are in two hours? Reply with just the answer, using digits for numbers.",120,8,The answer is 2 hours.,0,The answer is 2 hours.,0,8,The answer is 2 hours.,0,8
+14,"How many sides does a triangle have? Reply with just the answer, using digits for numbers.",3,30,"The answer is 3.
+
+The number of sides of a triangle is 3 because the sum of all three sides is 3.",1,"The answer is 3.
+
+The number of sides of a triangle is 3.",1,29,"The answer is 3.
+
+The number of sides of a triangle is 3 because the sum of all three sides is 3.",1,30
+15,"How many days are in a week? Reply with just the answer, using digits for numbers.",7,8,The answer is 12.,0,The answer is 12.,0,8,The answer is 12.,0,8
+16,"How many months are in a year? Reply with just the answer, using digits for numbers.",12,9,The answer is 12 months.,1,The answer is 12 months.,1,9,The answer is 12 months.,1,9
+17,"What is the capital of France? Reply with just the answer, using digits for numbers.",Paris,8,The capital of France is Paris.,1,The capital of France is Paris.,1,8,The capital of France is Paris.,1,8
+18,"What is the capital of Japan? Reply with just the answer, using digits for numbers.",Tokyo,8,The capital of Japan is Tokyo.,1,"The capital of Japan is Tokyo, which is located in the northern part of the country.",1,7,"The capital of Japan is Tokyo, which is located in the northern part of the country.",1,7
+19,"Which planet is known as the Red Planet? Reply with just the answer, using digits for numbers.",Mars,13,The planet that is known as the Red Planet is Mars.,1,The planet that is known as the Red Planet is Mars.,1,13,"The Red Planet is known as the ""Red Planet"" because of its reddish appearance.",0,12
+20,"What is the chemical formula for water? Reply with just the answer, using digits for numbers.",H2O,32,"The chemical formula for water is H2O, which is a binary molecule consisting of two hydrogen atoms bonded to one oxygen atom. The chemical formula for water is",1,The chemical formula for water is H2O (liquids and gases) and is written as H2O (liquids and gases) + O,1,30,The chemical formula for water is H2O (hydrogen water) and is written as H2O (hydrogen water) in the International System of Units (SI,1,30
+21,"What is the opposite of hot? Reply with just the answer, using digits for numbers.",cold,8,The opposite of hot is cold.,1,The opposite of hot is cold.,1,8,The opposite of hot is cold.,1,8
+22,"What is the opposite of up? Reply with just the answer, using digits for numbers.",down,8,The opposite of up is down.,1,"The opposite of up is down.
+
+The opposite of up is down.
+
+The opposite of down is up.
+
+The opposite of up is",1,7,The opposite of up is down.,1,8
+23,"What is the plural of mouse? Reply with just the answer, using digits for numbers.",mice,8,The plural of mouse is mice.,1,The plural of mouse is mice.,1,8,The plural of mouse is mice.,1,8
+24,"What is the first letter of banana? Reply with just the answer, using digits for numbers.",b,11,"The first letter of banana is ""banana"".",0,"The first letter of banana is ""A"".",0,10,The answer is: 1,0,9
+25,"A box contains a red ball and a blue pen. What color is the pen? Reply with just the answer, using digits for numbers.",blue,32,"The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+",0,"The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+",0,32,The answer is: 10,0,31
+26,"Maya owns a rabbit. Leo owns a cat. Who owns the cat? Reply with just the answer, using digits for numbers.",Leo,15,"The answer is:
+
+""The answer is: 1""",0,"The answer is:
+
+""The answer is: 1""",0,15,"The answer is:
+
+The answer is:
+
+The answer is:
+
+The answer is:
+
+The answer is:
+
+The answer",0,14
+27,"The meeting is on Friday. What day is the meeting? Reply with just the answer, using digits for numbers.",Friday,7,The meeting is on Friday.,1,"The meeting is on Friday.
+
+The meeting is on Friday.",1,6,"The meeting is on Friday.
+
+The meeting is on Friday.",1,6
+28,"The code is 473. What is the code? Reply with just the answer, using digits for numbers.",473,17,The code is 473. The answer is 473.,1,"The code is 473. The answer is 473.
+
+The code is 473. The answer is 47",1,16,The code is 473. The answer is 473.,1,17
+29,"Reply with the word pear. Reply with just the answer, using digits for numbers.",pear,32,"The answer is: pear
+
+The word pear is a fruit that is a type of fruit that is a member of the rose family. It is a small",1,"The answer is: pear
+",1,30,"The answer is: pear
+
+The word pear is a fruit that is a type of fruit that is a member of the rose family. It is a small",1,32
+30,"What comes next in this sequence: 2, 4, 6, 8? Reply with just the answer, using digits for numbers.",10,32,"The sequence starts with 2, 4, 6, 8. The answer is 2, as the first digit is 2, the second",0,"The sequence is: 2, 4, 6, 8
+
+The answer is: 2
+
+Your answer is: 2",0,29,"Here's the sequence: 2, 4, 6, 8, 10, 12, 14, 16",1,31
+31,"Which number is larger, 13 or 31? Reply with just the answer, using digits for numbers.",31,8,The answer is 31.,1,The answer is 31.,1,8,The answer is 31.,1,8
+32,"What day comes after Tuesday? Reply with just the answer, using digits for numbers.",Wednesday,6,The answer is Tuesday.,0,The answer is Tuesday.,0,6,The answer is Tuesday.,0,6
+33,"What is 2 plus 2? Reply with just the answer, using digits for numbers.",4,7,The answer is 4.,1,2 + 2 = 4,1,6,The answer is 4.,1,7
+34,"What is 9 minus 4? Reply with just the answer, using digits for numbers.",5,8,The answer is 12.,0,The answer is 12.,0,8,The answer is 12.,0,8
+35,"What is 3 times 4? Reply with just the answer, using digits for numbers.",12,32,"The answer is 3.
+
+Here is the solution:
+
+```
+3 * 4 = 12
+```
+
+The answer is",0,The answer is 12.,1,29,"The answer is 3.
+
+Here's the solution:
+
+```
+3 * 4 = 12
+
+# 3 * ",0,30
+36,"What is 20 divided by 5? Reply with just the answer, using digits for numbers.",4,32,"The answer is 20.
+
+Here is the solution:
+
+**20 divided by 5** = 20
+
+**2",0,"The answer is 20.
+
+The answer is 20 because 20 divided by 5 is 20.",0,28,"The answer is 20.
+
+Here's the solution:
+
+**20 divided by 5 = 10**
+
+**Answer",0,28
+37,"How many seconds are in one minute? Reply with just the answer, using digits for numbers.",60,9,The answer is 60 seconds.,1,The answer is 60 seconds.,1,9,The answer is 60 seconds.,1,9
+38,"How many sides does a square have? Reply with just the answer, using digits for numbers.",4,7,The answer is 4.,1,The number of sides of a square is 4 because it has four sides.,1,5,The number of sides of a square is 4.,1,6
+39,"How many legs does a spider have? Reply with just the answer, using digits for numbers.",8,26,"The answer is 10.
+
+The answer is 10 because the number of legs is 10.",0,"The answer is 10.
+
+The answer is 10 because the spider has 10 legs.",0,25,"The answer is 10.
+
+The answer is 10 because the number of legs is 10.",0,26
+40,"How many hours are in a day? Reply with just the answer, using digits for numbers.",24,9,The answer is 12 hours.,0,The answer is 12 hours.,0,9,The answer is 12 hours.,0,9
+41,"What is the capital of Italy? Reply with just the answer, using digits for numbers.",Rome,8,The capital of Italy is Rome.,1,The capital of Italy is Rome.,1,8,The capital of Italy is Rome.,1,8
+42,"What is the capital of Canada? Reply with just the answer, using digits for numbers.",Ottawa,19,"The capital of Canada is Ottawa, which is located in the province of Ontario, Canada.",1,"The capital of Canada is Ottawa, which is located in the province of Ontario.",1,18,"The capital of Canada is Ottawa, which is located in the province of Ontario, Canada.",1,19
+43,"What planet do we live on? Reply with just the answer, using digits for numbers.",Earth,14,"What a great question!
+
+The answer is: Earth.",0,The answer is: Earth.,1,13,The answer is: Earth.,1,13
+44,"What is the chemical symbol for gold? Reply with just the answer, using digits for numbers.",Au,9,The chemical symbol for gold is Au.,1,The chemical symbol for gold is Au.,1,9,The chemical symbol for gold is Au.,1,9
+45,"What is the opposite of left? Reply with just the answer, using digits for numbers.",right,8,The opposite of left is right.,1,"The opposite of left is right.
+
+**Right**
+
+The opposite of right is left.
+
+**Left**
+
+The opposite of left",1,7,The opposite of left is right.,1,8
+46,"What is the opposite of open? Reply with just the answer, using digits for numbers.",closed,8,The opposite of open is closed.,1,"The opposite of open is closed.
+
+Open means to be free from obstacles, constraints, or limitations. It's a state of being free from any kind",1,7,The opposite of open is closed.,1,8
+47,"What is the plural of child? Reply with just the answer, using digits for numbers.",children,8,The plural of child is child.,0,The plural of child is child.,0,8,The plural of child is child.,0,8
+48,"What is the first letter of apple? Reply with just the answer, using digits for numbers.",a,9,The first letter of apple is A.,1,The answer is: A,1,8,The first letter of apple is A.,1,9
+49,"A green car is next to a pink bus. What color is the car? Reply with just the answer, using digits for numbers.",green,32,The answer is: 100000000000000000000000000,0,"The answer is: 2023
+
+The answer is: 2023
+",0,30,The answer is: 100000000000000000000000000,0,32
+50,"Ava likes tea. Tom likes coffee. Who likes tea? Reply with just the answer, using digits for numbers.",Ava,14,Ava likes tea. Tom likes coffee. Who likes tea?,1,Ava likes tea. Tom likes coffee. Who likes tea?,1,14,Ava likes tea. Tom likes coffee. Who likes tea?,1,14
+51,"The concert is in April. What month is the concert? Reply with just the answer, using digits for numbers.",April,7,The concert is in April.,1,The concert is in April.,1,7,The concert is in April.,1,7
+52,"The number is 819. What is the number? Reply with just the answer, using digits for numbers.",819,32,The number is 819. The number is 819. The number is 819. The number is 819.,1,"The number is 819.
+
+The number is 819 because it is the same as 819.
+
+The number",1,29,"The number is 819.
+
+The number is 819.
+
+The number is 819.
+
+The number",1,30
+53,"Reply with the word mango. Reply with just the answer, using digits for numbers.",mango,6,The answer is mango.,1,The answer is mango.,1,6,The answer is mango.,1,6
+54,"What comes next in this sequence: 5, 10, 15, 20? Reply with just the answer, using digits for numbers.",25,32,"Here's the sequence: 5, 10, 15, 20.
+
+The answer is: 5, 10",0,"Here's the sequence: 5, 10, 15, 20, 30, 40, 50,",0,29,"Here's the sequence: 5, 10, 15, 20, 25, 30, 35,",1,29
+55,"Which number is smaller, 86 or 68? Reply with just the answer, using digits for numbers.",68,8,The answer is 68.,1,The answer is 68.,1,8,"To find the answer, we can use the following steps:
+
+- Start with the number 86.
+- If the number is 86",0,7
+56,"What day comes before Friday? Reply with just the answer, using digits for numbers.",Thursday,6,The answer is Friday.,0,The answer is Friday.,0,6,The answer is: Friday.,0,5

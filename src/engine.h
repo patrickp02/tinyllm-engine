@@ -237,38 +237,59 @@ inline void rotate(float* x, int size, const float* cosine, const float* sine) {
     }
 }
 
+// The optional half cache only rounds stored keys and values. Attention
+// accumulates in float in both builds. Model files are interchangeable.
+#if defined(TINYLLM_FP16_KV)
+#if !PI_SDOT
+#error TINYLLM_FP16_KV requires the AArch64 dot-product build
+#endif
+using CacheValue = float16_t;
+inline float32x4_t load_cache(const CacheValue* p) { return vcvt_f32_f16(vld1_f16(p)); }
+#else
+using CacheValue = float;
+#if PI_SDOT
+inline float32x4_t load_cache(const CacheValue* p) { return vld1q_f32(p); }
+#endif
+#endif
+
 struct Session {
-    std::unique_ptr<float[]> cache;
+    std::unique_ptr<CacheValue[]> cache;
     explicit Session(const Shape& shape) {
-        cache.reset(new float[2 * shape.kv * shape.layers * shape.context]);
+        cache.reset(new CacheValue[2 * shape.kv * shape.layers * shape.context]);
     }
     int length = 0;
 };
 
 template<int dim, int kv>
-inline void store_kv(float* qkv, float* history, int pos, const Model& model) {
+inline void store_kv(float* qkv, CacheValue* history, int pos, const Model& model) {
     const auto* cs = model.cosine + pos*32;
     const auto* sn = model.sine + pos*32;
     rotate(qkv, dim, cs, sn);
     rotate(qkv + dim, kv, cs, sn);
-    std::copy_n(qkv + dim, kv, history + pos*2*kv);
-    std::copy_n(qkv + dim + kv, kv, history + pos*2*kv + kv);
+    auto* dst = history + pos*2*kv;
+#if defined(TINYLLM_FP16_KV)
+    for (int i = 0; i < 2*kv; i += 4)
+        vst1_f16(dst+i, vcvt_f16_f32(vld1q_f32(qkv+dim+i)));
+#else
+    std::copy_n(qkv+dim, 2*kv, dst);
+#endif
 }
 
 template<int dim, int kv, int context>
-inline void attention(const float* qkv, const float* history, int pos, float* out) {
+inline void attention(const float* qkv, const CacheValue* history, int pos, float* out,
+                      int begin = 0, int end = dim/head) {
     float scores[context];
-    for (int h = 0; h < dim/head; ++h) {
+    for (int h = begin; h < end; ++h) {
         const float* q = qkv + h*head;
         const int group = (h / (dim/kv)) * head;
         float peak = -INFINITY;
         for (int t = 0; t <= pos; ++t) {
-            const float* k = history + t*2*kv + group;
+            const CacheValue* k = history + t*2*kv + group;
             float sum = 0;
 #if PI_SDOT
             auto acc = vdupq_n_f32(0);
             for (int j = 0; j < head; j += 4)
-                acc = vfmaq_f32(acc, vld1q_f32(k+j), vld1q_f32(q+j));
+                acc = vfmaq_f32(acc, load_cache(k+j), vld1q_f32(q+j));
             sum = vaddvq_f32(acc);
 #else
             for (int j = 0; j < head; ++j) sum += q[j]*k[j];
@@ -284,12 +305,69 @@ inline void attention(const float* qkv, const float* history, int pos, float* ou
         float* dst = out + h*head;
         std::fill_n(dst, head, 0.f);
         for (int t = 0; t <= pos; ++t) {
-            const float* v = history + t*2*kv + kv + group;
+            const CacheValue* v = history + t*2*kv + kv + group;
             float a = scores[t] / total;
+#if defined(TINYLLM_FP16_KV)
+            for (int j = 0; j < head; j += 4)
+                vst1q_f32(dst+j, vaddq_f32(vld1q_f32(dst+j), vmulq_n_f32(load_cache(v+j), a)));
+#else
             for (int j = 0; j < head; ++j) dst[j] += a * v[j];
+#endif
         }
     }
 }
+
+#if PI_SDOT && !defined(TINYLLM_NO_TILE)
+// Four adjacent queries in the same session share one traversal of each
+// head's history. Preserve the scalar kernel's accumulation order.
+template<int dim, int kv, int context>
+inline void attention_four(const float* qkv, const CacheValue* history, int pos, float* out) {
+    constexpr int stride = dim+2*kv;
+    alignas(64) float scores[4][context];
+    for (int h = 0; h < dim/head; ++h) {
+        const int group = h / (dim/kv) * head;
+        const float* q = qkv + h*head;
+        float peaks[4] = {-INFINITY,-INFINITY,-INFINITY,-INFINITY};
+        for (int t = 0; t <= pos+3; ++t) {
+            const auto* k = history + t*2*kv + group;
+            float32x4_t acc[4] = {};
+            for (int j = 0; j < head; j += 4) {
+                auto key = load_cache(k+j);
+                for (int i = 0; i < 4; ++i)
+                    acc[i] = vfmaq_f32(acc[i], key, vld1q_f32(q+i*stride+j));
+            }
+            for (int i = 0; i < 4; ++i) {
+                float score = vaddvq_f32(acc[i]) * 0.125f;
+                scores[i][t] = score;
+                if (t <= pos+i) peaks[i] = std::max(peaks[i], score);
+            }
+        }
+        float total[4] = {};
+        for (int i = 0; i < 4; ++i) {
+            for (int t = 0; t <= pos+i; ++t) {
+                scores[i][t] = std::exp(scores[i][t] - peaks[i]);
+                total[i] += scores[i][t];
+            }
+            // Mask future keys out of both the denominator and weighted sum.
+            for (int t = pos+i+1; t <= pos+3; ++t) scores[i][t] = 0.f;
+            std::fill_n(out+i*dim+h*head, head, 0.f);
+        }
+        for (int t = 0; t <= pos+3; ++t) {
+            const auto* v = history + t*2*kv + kv + group;
+            float32x4_t a = vdivq_f32(float32x4_t{scores[0][t], scores[1][t], scores[2][t], scores[3][t]},
+                                      vld1q_f32(total));
+            float* dst = out+h*head;
+            for (int j = 0; j < head; j += 4) {
+                auto val = load_cache(v+j);
+                for (int i = 0; i < 4; ++i) {
+                    auto* d = dst+i*dim+j;
+                    vst1q_f32(d, vaddq_f32(vld1q_f32(d), vmulq_n_f32(val, a[i])));
+                }
+            }
+        }
+    }
+}
+#endif
 
 // Decode up to four independent streams, or prefill a block of positions
 // from one or more streams without computing unused vocabulary logits.
@@ -337,9 +415,39 @@ private:
             // because each one reads only through its own causal position.
             for (int n = 0; n < count; ++n)
                 store_kv<dim, kv>(qkv+n*stride, history(n), positions[n], model);
-            team.each(count, [&](int n) {
-                attention<dim, kv, context>(qkv+n*stride, history(n), positions[n], temp+n*dim);
-            });
+#if PI_SDOT && !defined(TINYLLM_NO_TILE)
+            if (!N && count >= 4 && positions[0] >= 48) {
+                team.each((count+3)/4, [&](int block) {
+                    int n = block*4;
+                    if (n+3 < count && sessions[n] == sessions[n+3] && positions[n+3] == positions[n]+3) {
+                        attention_four<dim, kv, context>(qkv+n*stride, history(n), positions[n], temp+n*dim);
+                    } else {
+                        for (int i = n; i < std::min(count,n+4); ++i)
+                            attention<dim, kv, context>(qkv+i*stride, history(i), positions[i], temp+i*dim);
+                    }
+                });
+            } else
+#endif
+#if !defined(TINYLLM_NO_HEADS)
+            // A single decode position otherwise leaves the other cores idle.
+            if (count < 4 && positions[0] >= 64) {
+                constexpr int heads = dim/head;
+                team.run(count*heads, [&](int begin, int end) {
+                    while (begin < end) {
+                        int n = begin / heads;
+                        int next = std::min(end, (n+1)*heads);
+                        attention<dim, kv, context>(qkv+n*stride, history(n), positions[n],
+                                                    temp+n*dim, begin-n*heads, next-n*heads);
+                        begin = next;
+                    }
+                });
+            } else
+#endif
+            {
+                team.each(count, [&](int n) {
+                    attention<dim, kv, context>(qkv+n*stride, history(n), positions[n], temp+n*dim);
+                });
+            }
             project<N>(b.proj, dim, dim, temp, y, team, model.rotate_inputs, count);
             for (int i = 0; i < count*dim; ++i) x[i] += y[i];
             for (int i = 0; i < count*dim; i += dim) normalize<dim>(x+i, b.ffn_norm, temp+i);

@@ -4,7 +4,23 @@
 
 A standalone C++20 inference engine for Raspberry Pi 5. It runs SmolLM-135M and SmolLM2-135M-Instruct on the CPU with INT8 weights and activations, Arm NEON dot products, streaming chat and batches of up to four prompts. The Pi needs only the executable and a converted model for inference.
 
-[Run on a Pi 5](#run-on-a-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Context and quality](#context-length-and-answer-quality) | [Model support](#model-support) | [Optimization history](benchmarks/optimization-history.md) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
+[Run on a Pi 5](#run-on-a-pi-5) | [Long-context performance](#long-context-attention-on-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Context and quality](#context-length-and-answer-quality) | [Model support](#model-support) | [Optimization history](benchmarks/optimization-history.md) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
+
+## Long-context attention on Pi 5
+
+On a single 1,024-token SmolLM-135M-Instruct prompt, the new default raised **decode throughput by 41%** and cut first-token time by 19% versus the [previous engine](https://github.com/patrickp02/tinyllm-engine/tree/b69dfeb). It splits attention across heads and reuses cached keys and values across four prompt positions.
+
+| Four threads, median of three runs | First token | Decode | Peak RAM |
+| --- | ---: | ---: | ---: |
+| Previous engine | 2.66 s | 32.88 tok/s | 181.2 MiB |
+| Current default, FP32 cache | 2.16 s | 46.24 tok/s | 182.2 MiB |
+| Optional FP16 cache | 1.98 s | 54.10 tok/s | 158.7 MiB |
+
+**The FP16 option halves KV storage** from 90 to 45 MiB per full SmolLM chat. Four chats with 1,024 tokens each used 229.3 MiB of peak process RAM versus 323.5 MiB with the previous engine in a single trial. The default kept the same generated IDs on 56 prompts. FP16 changed 29 visible replies, so it is opt-in. On 48 short-answer checks, both cache types scored 29/48 and the original floating-point checkpoint scored 27/48. This small test cannot establish a quality advantage.
+
+The default was 2.2% slower on the short single-chat sweep. Some trials logged undervoltage, including one of the three default runs in the table. See the [individual optimizations, controls and limitations](benchmarks/attention/README.md), [39 timing runs](benchmarks/attention/timings.csv) and [floating-point comparison](benchmarks/attention/quality.csv).
+
+The llama.cpp comparisons below use the previous engine. They preserve the earlier benchmark conditions and results.
 
 ## Peak RAM on Raspberry Pi 5
 
@@ -96,6 +112,14 @@ cd ~/tinyllm-engine
 g++ -O3 -std=c++20 -mcpu=cortex-a76+dotprod -ffp-contract=off -pthread src/main.cpp -o tinyllm
 ./tinyllm --check --threads 4
 ./tinyllm --threads 2 --tokens 64
+```
+
+For lower memory use on the Pi, build a second executable with FP16 cache storage. It reads the same model and keeps the default executable intact.
+
+```bash
+g++ -O3 -std=c++20 -mcpu=cortex-a76+dotprod -ffp-contract=off -pthread -DTINYLLM_FP16_KV src/main.cpp -o tinyllm-fp16
+./tinyllm-fp16 --check --threads 4
+./tinyllm-fp16 --threads 4 --tokens 64
 ```
 
 Type `/reset` to clear history or `/quit` to exit. Run the following for a greedy reply, two independent prompts or the full thread sweep.
