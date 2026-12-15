@@ -4,9 +4,7 @@
 #include <iomanip>
 #include <numeric>
 #include <random>
-#ifdef __linux__
-#include <sys/resource.h>
-#endif
+#include "bench_metrics.h"
 
 using Clock = std::chrono::steady_clock;
 const std::string system_text = "You are a helpful assistant. Give short, clear answers.";
@@ -75,7 +73,24 @@ int greedy(float* logits, const Tokenizer& tok) {
         logits[1] = -INFINITY;
         std::fill(logits+3, logits+17, -INFINITY);
     }
+#if PI_SDOT
+    // Skip blocks that cannot beat the current best. Resolve ties in
+    // vocabulary order, exactly like std::max_element.
+    int best = 0;
+    for (int i = 0; i < vocab; i += 32) {
+        auto a = vld1q_f32(logits+i), b = vld1q_f32(logits+i+4);
+        for (int j = 8; j < 32; j += 8) {
+            a = vmaxq_f32(a, vld1q_f32(logits+i+j));
+            b = vmaxq_f32(b, vld1q_f32(logits+i+j+4));
+        }
+        if (vmaxvq_f32(vmaxq_f32(a,b)) > logits[best])
+            for (int j = i; j < i+32; ++j)
+                if (logits[j] > logits[best]) best = j;
+    }
+    return best;
+#else
     return static_cast<int>(std::max_element(logits, logits+vocab) - logits);
+#endif
 }
 
 int sample(float* logits, const Tokenizer& tok, const Options& opt, std::mt19937& rng) {
@@ -134,11 +149,11 @@ void chat(Engine& engine, const Options& opt) {
         ids.insert(ids.end(), turn.begin(), turn.end());
         // The existing cache is the exact prefix of these token IDs. The final
         // sampled token and the turn terminator may still need to be processed.
-        engine.prefill(session, ids, session.length);
-        int token = ids.back();
+        engine.prefill_batch<1>(&ptr, &ids, false, session.length);
+        int token = 0;
         std::cout << (tok.format == Format::Completion ? "Completion: " : "Assistant: ") << std::flush;
         for (int i = 0; i < opt.tokens; ++i) {
-            engine.step<1>(&ptr, &token, true);
+            if (i) engine.step<1>(&ptr, &token);
             token = sample(engine.logits, tok, opt, rng);
             if (tok.stop(token)) break;
             turn.push_back(token);
@@ -172,10 +187,10 @@ void answer_batch(Engine& engine, const Options& opt) {
         if (input.size() + opt.tokens > context) throw std::runtime_error("Prompt exceeds context");
         pointers[n] = &sessions[n];
     }
-    engine.prefill_batch(sessions, inputs.data(), ids, opt.share);
+    engine.prefill_batch<N>(pointers, inputs.data(), opt.share);
     int remaining = N;
     for (int t = 0; t < opt.tokens && remaining; ++t) {
-        engine.step<N>(pointers, ids, true);
+        if (t) engine.step<N>(pointers, ids);
         for (int n = 0; n < N; ++n) {
             if (done[n]) continue;
             ids[n] = sample(engine.logits+n*tok.vocab, tok, opt, rng);
@@ -210,16 +225,18 @@ void benchmark(Engine& engine, const Options& opt) {
         if (inputs[i].size() + opt.tokens > context) throw std::runtime_error("Benchmark exceeds context");
     }
     int ids[N] = {};
-    engine.step<N>(pointers, ids, true);
+    engine.step<N>(pointers, ids);
+    BenchMetrics usage;
     std::vector<double> rounds, first, decode;
     for (int trial = 0; trial < opt.repeats; ++trial) {
         double elapsed = 0, decoding = 0;
         for (int i = 0; i < 8; i += N) {
+            usage.begin_batch();
             auto start = Clock::now();
-            engine.prefill_batch(sessions, inputs.data()+i, ids, opt.share);
+            engine.prefill_batch<N>(pointers, inputs.data()+i, opt.share);
             auto first_token = start;
             for (int t = 0; t < opt.tokens; ++t) {
-                engine.step<N>(pointers, ids, true);
+                if (t) engine.step<N>(pointers, ids);
                 for (int n = 0; n < N; ++n) {
                     ids[n] = greedy(engine.logits+n*tok.vocab, tok);
                     if (trial == 0) replies[i+n].push_back(ids[n]);
@@ -228,6 +245,7 @@ void benchmark(Engine& engine, const Options& opt) {
                 if (!t) first_token = Clock::now();
             }
             auto finish = Clock::now();
+            usage.end_batch();
             first.push_back(std::chrono::duration<double, std::milli>(first_token-start).count());
             decoding += std::chrono::duration<double>(finish-first_token).count();
             elapsed += std::chrono::duration<double>(finish-start).count();
@@ -249,11 +267,45 @@ void benchmark(Engine& engine, const Options& opt) {
               << " aggregate_tok_s=" << rate << " per_stream_tok_s=" << rate/N
               << " median_first_token_ms=" << median(first);
     if (opt.tokens > 1) std::cout << " decode_only_tok_s=" << 8.0*(opt.tokens-1)/median(decode);
-#ifdef __linux__
-    rusage usage{};
-    if (!getrusage(RUSAGE_SELF, &usage)) std::cout << " peak_rss_mib=" << usage.ru_maxrss / 1024.0;
-#endif
+    usage.report(std::cout, 8.0*opt.tokens*opt.repeats, std::accumulate(rounds.begin(), rounds.end(), 0.0));
     std::cout << '\n';
+}
+
+// Exercise partial tiles, a full prompt block, a cross-block tail, and
+// independent streams with both matching and divergent prefixes.
+void check_prefill(Engine& engine, const Tokens& seed) {
+    const int vocab = engine.model.vocab;
+    std::array<Tokens, 4> prompts;
+    const int lengths[] = {prompt_block+1, prompt_block-1, prompt_block, prompt_block+17};
+    for (int n = 0; n < 4; ++n) {
+        for (int i = 0; i < lengths[n]; ++i)
+            prompts[n].push_back(seed[(i + (i < 7 ? 0 : n)) % seed.size()]);
+    }
+
+    auto sessions = engine.sessions(4);
+    Session* ptrs[4];
+    std::vector<float> expected(4*vocab);
+    for (int n = 0; n < 4; ++n) {
+        ptrs[n] = &sessions[n];
+        for (int token : prompts[n]) engine.step<1>(ptrs+n, &token);
+        std::copy_n(engine.logits, vocab, expected.data()+n*vocab);
+    }
+    auto verify = [&](int count) {
+        for (int n = 0; n < count; ++n)
+            if (size_t(sessions[n].length) != prompts[n].size() ||
+                std::memcmp(engine.logits+n*vocab, expected.data()+n*vocab, vocab*sizeof(float)))
+                throw std::runtime_error("Blocked prefill and sequential logits differ");
+    };
+    for (bool share : {false, true}) {
+        engine.prefill_batch<4>(ptrs, prompts.data(), share);
+        verify(4);
+    }
+    engine.prefill_batch<2>(ptrs, prompts.data(), true);
+    verify(2);
+    Tokens prefix(prompts[0].begin(), prompts[0].begin()+7);
+    engine.prefill_batch<1>(ptrs, &prefix, false);
+    engine.prefill_batch<1>(ptrs, prompts.data(), false, sessions[0].length);
+    verify(1);
 }
 
 void check(Engine& engine) {
@@ -274,7 +326,7 @@ void check(Engine& engine) {
     double minimum = 1;
     std::vector<float> sequential;
     for (unsigned i = 0; i < count; ++i) {
-        engine.step<1>(&ptr, ids+i, true);
+        engine.step<1>(&ptr, ids+i);
         sequential.insert(sequential.end(), engine.logits, engine.logits+vocab);
         const auto* expected = reader.take<float>(vocab);
         double dot = 0, a = 0, b = 0;
@@ -289,19 +341,18 @@ void check(Engine& engine) {
     }
     auto sessions = engine.sessions(4);
     Session* batch[4];
-    int last[4];
     std::array<Tokens, 4> prefixes;
     for (int n = 0; n < 4; ++n) {
         batch[n] = &sessions[n];
         prefixes[n].assign(ids, ids+count-n);
     }
-    engine.prefill_batch(sessions, prefixes.data(), last, true);
-    engine.step<4>(batch, last, true);
+    engine.prefill_batch<4>(batch, prefixes.data(), true);
     for (int n = 0; n < 4; ++n)
         if (std::memcmp(engine.logits+n*vocab, sequential.data()+(count-n-1)*vocab, vocab*sizeof(float)))
             throw std::runtime_error("Batched and sequential logits differ");
+    check_prefill(engine, prompt);
     std::cout << std::setprecision(8) << "Reference minimum logit cosine " << minimum
-              << ", four independent KV caches match sequential logits exactly.\n";
+              << ", batched, blocked and resumed prefill match sequential logits exactly.\n";
 }
 
 int main(int argc, char** argv) {
