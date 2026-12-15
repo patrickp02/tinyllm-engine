@@ -1,5 +1,7 @@
 # Four-thread SmolLM on Raspberry Pi 5
 
+**Overclocked Raspberry Pi 5 (2.7 GHz reported by Linux).** Linux CPU frequency scaling lists 2.70 GHz as the maximum. The Pi firmware is configured for 2.65 GHz (`arm_freq=2650`) and a live ARM clock reading was 2.65 GHz. Treat these as overclocked results. Actual frequency can fall under load.
+
 This experiment uses a separate build from the original [b259d49](https://github.com/patrickp02/tinyllm-engine/commit/b259d49) engine. The original executable, exports and earlier benchmark CSVs were kept intact.
 
 ## Results

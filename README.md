@@ -1,8 +1,10 @@
 # tinyllm-engine
 
+**Overclocked Raspberry Pi 5 (2.7 GHz reported by Linux).** Linux CPU frequency scaling lists 2.70 GHz as the maximum. The Pi firmware is configured for 2.65 GHz (`arm_freq=2650`) and a live ARM clock reading was 2.65 GHz. Treat these as overclocked results. Actual frequency can fall under load.
+
 A standalone C++20 inference engine for Raspberry Pi 5. It runs SmolLM-135M and SmolLM2-135M-Instruct on the CPU with INT8 weights and activations, Arm NEON dot products, streaming chat and batches of up to four prompts. The Pi needs only the executable and a converted model for inference.
 
-[Run on a Pi 5](#run-on-a-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Model support](#model-support) | [Optimization history](benchmarks/optimization-history.md) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
+[Run on a Pi 5](#run-on-a-pi-5) | [Peak RAM](#peak-ram-on-raspberry-pi-5) | [Context and quality](#context-length-and-answer-quality) | [Model support](#model-support) | [Optimization history](benchmarks/optimization-history.md) | [Benchmark details](benchmarks/pi5-four-core.md) | [C++ engine](src/engine.h)
 
 ## Peak RAM on Raspberry Pi 5
 
@@ -14,6 +16,20 @@ With four simultaneous chats, tinyllm-engine used **337 MiB less peak RAM** than
 | Four simultaneous chats | 148.7 MiB | 485.4 MiB | 336.8 MiB | **69.4%** |
 
 These [measurements](benchmarks/pi5-efficiency.csv) show peak resident memory (RSS) for each process, including model loading and runtime buffers. Longer conversations can use more RAM as the key/value cache fills. The [benchmark notes](benchmarks/pi5-four-core.md#cpu-efficiency) cover the test setup and memory metric.
+
+## Context length and answer quality
+
+In a separate [matched comparison](benchmarks/context/README.md), both engines used four independent 2,048-token histories, 48-token prompt blocks and four CPU threads without prefix reuse. These are combined decode rates after the first token. The earlier short-prompt measurements include prefix reuse.
+
+| Input per chat | TinyLLM peak RSS | llama.cpp peak RSS | RAM saved | TinyLLM decode | llama.cpp decode |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short prompts | 148.5 MiB | 484.4 MiB | 69.3% | 253.37 tok/s | 249.96 tok/s |
+| 1,024 tokens | 323.0 MiB | 484.9 MiB | 33.4% | 55.90 tok/s | 80.46 tok/s |
+| 1,920 tokens | 480.9 MiB | 485.4 MiB | 0.9% | 25.54 tok/s | 53.82 tok/s |
+
+**The RAM advantage shrank as the FP32 cache filled.** Matching llama.cpp's batch and cache settings reduced its four-chat short-prompt peak by only 2.5 MiB. Disabling weight repacking and limiting each chat to 256 tokens brought it down to 191.0 MiB, with lower throughput. Large batches helped llama.cpp process long prompts. At 1,024 tokens, one chat waited 1.94 seconds for the first token with its original settings, 3.59 seconds with matched settings and 2.78 seconds with TinyLLM. Long tests used one observation per setting. The Pi reported undervoltage and thermal limits during some runs, so treat timing differences as preliminary.
+
+**Answer quality varied by question.** TinyLLM W8/A8 and matched llama.cpp Q8_0 each included the expected answer in the opening sentence or line on 13 of 24 checks. They missed different items. Both identified the right flag color in three of four 64-token prompts and none of the four at either longer length. These small samples cannot establish quality parity. See [side-by-side replies](benchmarks/context/answers.md), [scored examples](benchmarks/context/checks.csv) and [all measurements](benchmarks/context/measurements.csv).
 
 ## Raspberry Pi 5 performance
 

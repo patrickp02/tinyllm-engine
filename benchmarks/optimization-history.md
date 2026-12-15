@@ -1,5 +1,7 @@
 # How we took TinyLLM from 20.12 to 109.55 tokens/s on a Raspberry Pi 5
 
+**Overclocked Raspberry Pi 5 (2.7 GHz reported by Linux).** Linux CPU frequency scaling lists 2.70 GHz as the maximum. The Pi firmware is configured for 2.65 GHz (`arm_freq=2650`) and a live ARM clock reading was 2.65 GHz. Treat these as overclocked results. Actual frequency can fall under load.
+
 One chat, one thread, the same 99M checkpoint. At 20.12 tokens/s, our PyTorch INT8 baseline needed about **12.72 seconds** for eight short prompts. The native engine took **2.34 seconds** for the same 256 greedy decisions. That's a **5.44x** improvement, including the time spent reading the prompts.
 
 Then we switched to SmolLM-135M-Instruct and hit a problem. On the Pi 5, turning on all four cores made the engine slower. The clue was in the time spent waiting for the first token. By the end of tuning we cut that wait from **297 to 66 ms** for four simultaneous chats and reached **236.15 tokens/s combined**.

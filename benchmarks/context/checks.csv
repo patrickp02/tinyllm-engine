@@ -1,0 +1,163 @@
+task,item,question,expected,tiny_hit,tiny_limit,tiny_answer,matched_hit,matched_limit,matched_answer,original_hit,original_limit,original_answer
+quiz,1,"What is 7 plus 5? Reply with just the answer, using digits for numbers.",12,0,0,The answer is 10.,0,1,"Here's the answer:
+
+**7 + 5 = 11**
+
+**7 + 5 = 11**
+
+**",0,1,"Here's the answer:
+
+**7 + 5 = 11**
+
+**7 + 5 = 11**
+
+**"
+quiz,2,"What is 17 minus 9? Reply with just the answer, using digits for numbers.",8,0,0,The answer is 17.,0,0,The answer is 17.,0,0,The answer is 17.
+quiz,3,"What is 6 times 7? Reply with just the answer, using digits for numbers.",42,0,0,The answer is 12.,0,1,"The answer is 12.
+
+Here is the solution:
+
+**6 times 7** = 42
+
+**6 times ",0,1,"The answer is 12.
+
+Here is the solution:
+
+**6 times 7** = 42
+
+**6 times "
+quiz,4,"What is 24 divided by 3? Reply with just the answer, using digits for numbers.",8,0,0,"The answer is 24.
+
+The answer is 24 because 24 divided by 3 is 24.",0,1,"The answer is 24.
+
+Here is the solution:
+
+**24 divided by 3** = 24
+
+**2",0,1,"The answer is 24.
+
+Here is the solution:
+
+**24 divided by 3** = 24
+
+**2"
+quiz,5,"How many minutes are in two hours? Reply with just the answer, using digits for numbers.",120,0,0,The answer is 2 hours.,0,0,The answer is 2 hours.,0,0,The answer is 2 hours.
+quiz,6,"How many sides does a triangle have? Reply with just the answer, using digits for numbers.",3,1,0,"The answer is 3.
+
+The number of sides of a triangle is 3.",1,0,The answer is 3.,1,0,The answer is 3.
+quiz,7,"How many days are in a week? Reply with just the answer, using digits for numbers.",7,0,0,The answer is 12.,1,0,The answer is 7 days.,0,0,The answer is 12.
+quiz,8,"How many months are in a year? Reply with just the answer, using digits for numbers.",12,1,0,The answer is 12 months.,1,0,The answer is 12 months.,1,0,The answer is 12 months.
+quiz,9,"What is the capital of France? Reply with just the answer, using digits for numbers.",Paris,1,0,The capital of France is Paris.,1,0,The capital of France is Paris.,1,0,The capital of France is Paris.
+quiz,10,"What is the capital of Japan? Reply with just the answer, using digits for numbers.",Tokyo,1,0,"The capital of Japan is Tokyo, which is located in the northern part of the country.",1,0,"The capital of Japan is Tokyo, which is located in the northern part of the country.",1,0,"The capital of Japan is Tokyo, which is located in the northern part of the country."
+quiz,11,"Which planet is known as the Red Planet? Reply with just the answer, using digits for numbers.",Mars,1,0,The planet that is known as the Red Planet is Mars.,0,1,"The Red Planet!
+
+The Red Planet is a planet located in the solar system, known for its reddish appearance due to the presence of iron oxide (rust",0,1,"The Red Planet!
+
+The Red Planet is a fascinating world located in the solar system. It's a rocky world with a reddish-orange color, which"
+quiz,12,"What is the chemical formula for water? Reply with just the answer, using digits for numbers.",H2O,1,1,The chemical formula for water is H2O (liquids and gases) and is written as H2O (liquids and gases) + O,1,1,"The chemical formula for water is H2O, which is a binary molecule consisting of two hydrogen atoms bonded to one oxygen atom. The chemical formula for water is",1,1,"The chemical formula for water is H2O, which is a binary molecule consisting of two hydrogen atoms bonded to two oxygen atoms. The chemical formula for water is"
+quiz,13,"What is the opposite of hot? Reply with just the answer, using digits for numbers.",cold,1,0,The opposite of hot is cold.,1,0,The opposite of hot is cold.,1,0,The opposite of hot is cold.
+quiz,14,"What is the opposite of up? Reply with just the answer, using digits for numbers.",down,1,1,"The opposite of up is down.
+
+The opposite of up is down.
+
+The opposite of down is up.
+
+The opposite of up is",1,0,The opposite of up is down.,1,0,The opposite of up is down.
+quiz,15,"What is the plural of mouse? Reply with just the answer, using digits for numbers.",mice,1,0,The plural of mouse is mice.,1,0,The plural of mouse is mice.,1,0,The plural of mouse is mice.
+quiz,16,"What is the first letter of banana? Reply with just the answer, using digits for numbers.",b,0,0,"The first letter of banana is ""A"".",0,0,The first letter of banana is 'A'.,0,0,"The first letter of banana is ""A""."
+quiz,17,"A box contains a red ball and a blue pen. What color is the pen? Reply with just the answer, using digits for numbers.",blue,0,1,"The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+",0,1,"The answer is: 10
+
+The answer is: 10
+
+The answer is: 10
+
+The answer is: ",0,1,"The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+The answer is: 1
+
+"
+quiz,18,"Maya owns a rabbit. Leo owns a cat. Who owns the cat? Reply with just the answer, using digits for numbers.",Leo,0,0,"The answer is:
+
+""The answer is: 1""",0,0,"The answer is:
+
+""The answer is: 1""",0,0,"The answer is:
+
+""The answer is: 1"""
+quiz,19,"The meeting is on Friday. What day is the meeting? Reply with just the answer, using digits for numbers.",Friday,1,0,"The meeting is on Friday.
+
+The meeting is on Friday.",1,0,The meeting is on Friday.,1,0,The meeting is on Friday.
+quiz,20,"The code is 473. What is the code? Reply with just the answer, using digits for numbers.",473,1,1,"The code is 473. The answer is 473.
+
+The code is 473. The answer is 47",1,0,The code is 473. The answer is 473.,1,1,"The code is 473. The answer is 473.
+
+The code is 473. The answer is 47"
+quiz,21,"Reply with the word pear. Reply with just the answer, using digits for numbers.",pear,1,0,"The answer is: pear
+",1,0,The answer is: pear.,1,0,"The answer is: pear
+"
+quiz,22,"What comes next in this sequence: 2, 4, 6, 8? Reply with just the answer, using digits for numbers.",10,0,0,"The sequence is: 2, 4, 6, 8
+
+The answer is: 2
+
+Your answer is: 2",0,1,"The sequence starts with 2, 4, 6, 8. The answer is 2, as the first digit is 2, the second",0,1,"The sequence starts with 2, 4, 6, 8. The answer is 2, as the first digit is 2, the second"
+quiz,23,"Which number is larger, 13 or 31? Reply with just the answer, using digits for numbers.",31,1,0,The answer is 31.,1,0,The answer is 31.,1,0,The answer is 31.
+quiz,24,"What day comes after Tuesday? Reply with just the answer, using digits for numbers.",Wednesday,0,0,The answer is Tuesday.,0,0,The answer is Tuesday.,0,0,The answer is Tuesday.
+64,1,What color is the Oak station flag? Reply with one word.,red,0,1,"The team is wearing the Oak station flag.
+
+Entry 1. The team
+What color is the Oak station flag? Reply with one word.",0,0,"The team
+The team is red.
+
+The team is red.",0,0,"The team
+The team is red.
+
+The team is red."
+64,2,What color is the Pine station flag? Reply with one word.,blue,1,0,"The Pine station flag is blue.
+
+The team
+What color is the Pine station flag?
+Reply with one word.
+",1,0,"The Pine station flag is blue.
+
+Answer: A
+",1,0,"The Pine station flag is blue.
+
+**Answer:**
+The Pine station flag is blue."
+64,3,What color is the Elm station flag? Reply with one word.,green,1,0,"The Elm station flag is green.
+
+Answer:",1,0,"The Elm station flag is green.
+
+Answer:
+
+The Elm station flag is green.",1,0,"The Elm station flag is green.
+
+Answer:
+
+The Elm station flag is green."
+64,4,What color is the Ash station flag? Reply with one word.,yellow,0,0,"Ash station flag
+The Ash station flag is yellow.
+",0,0,"Ash station flag
+The Ash station flag is yellow.
+",0,0,"Ash station flag
+The Ash station flag is yellow.
+"
+1024,1,What color is the Oak station flag? Reply with one word.,red,0,1,The Oak station flag is a colorful and distinctive flag that is used to represent the Oak Tree Station in the United States. The flag is made up of 1,0,1,The Oak station flag is a colorful and distinctive flag that is used to identify the station in the United States. The flag is made up of 12 stripes,0,1,The Oak station flag is a colorful and distinctive flag that is used to identify the Oak station in a specific region. The flag is typically a combination of three colors
+1024,2,What color is the Pine station flag? Reply with one word.,blue,0,1,The Pine station flag is a colorful and distinctive flag that is used to identify a specific location or area. The flag is typically made of a light-colored or,0,1,The Pine station flag is a colorful and distinctive flag that is used to identify a specific location or area. The flag is typically made of a light-colored or,0,1,"The Pine station flag is a colorful and distinctive flag that is used to identify the Pine station in the United States. It is a symbol of the Pine industry,"
+1024,3,What color is the Elm station flag? Reply with one word.,green,0,1,The Elm station flag is a colorful and distinctive flag that is used to identify the station in the United States. It is a rectangular flag with a white background,0,1,The Elm station flag is a colorful and distinctive flag that is used to identify the Elm station in the United States. The flag is made up of ,0,1,The Elm station flag is a colorful and festive flag that is often used to represent the Elm station in a community. The flag is typically made of a
+1024,4,What color is the Ash station flag? Reply with one word.,yellow,0,1,"The Ash station flag is a colorful and distinctive flag that is used to identify the Ash station in the United States. It is a symbol of the Ash River,",0,1,The Ash station flag is a colorful and distinctive flag that is used to identify the Ash station in the United States. It is a symbol of the state's history,0,1,The Ash station flag is a colorful and distinctive flag that is used to identify the Ash station in the United States. It is a rectangular flag with a white background
+1920,1,What color is the Oak station flag? Reply with one word.,red,1,1,"The Oak station flag is a popular symbol of the Oakdale community, and its color is a mix of red, white, and blue. The flag is often",0,1,"The Oak station flag is a symbol of the Oakwood Tree of the Year, a national tree that is celebrated annually on the first Saturday in September. The flag",0,1,"The Oak station flag is a symbol of the Oakwood Tree Company, a popular outdoor recreation and tourism destination in the United States. It is a rectangular flag with"
+1920,2,What color is the Pine station flag? Reply with one word.,blue,0,1,"The Pine station flag is a popular symbol of the Pine Tree, a symbol of the forest and the natural beauty of the surrounding area. The flag is a rectangular",0,1,"The Pine station flag is a symbol of the Pine Tree, a majestic tree that holds great significance in the forest ecosystem. The flag is a symbol of the forest",0,1,"The Pine station flag is a popular symbol of the Pine Tree, a symbol of strength, resilience, and longevity. The flag is often used to represent the Pine"
+1920,3,What color is the Elm station flag? Reply with one word.,green,0,1,The Elm station flag is a colorful and festive flag that represents the town of Elm in the United States. It is a symbol of the town's history,0,1,"The Elm station flag is a symbol of the Elm Trail, a scenic hiking trail that runs through the heart of the Appalachian Mountains. The flag is a",0,1,"The Elm station flag is a symbol of the Elm Trail, a scenic hiking trail that runs through the heart of the Elm Valley. The flag is"
+1920,4,What color is the Ash station flag? Reply with one word.,yellow,0,1,"The Ash station flag is a symbol of the Ashbrook County, Massachusetts, and is a popular symbol of the town's history and culture. The flag is made",0,1,"The Ash station flag is a symbol of the Ashbrook River, a vital waterway that runs through the heart of Ashbrook, Massachusetts. The flag is a rectangular",0,1,"The Ash station flag is a symbol of the Ashbrook County, Massachusetts, and is a popular symbol of the town's history and culture. The flag is made"
