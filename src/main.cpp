@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "sampling.h"
 #include <chrono>
 #include <iostream>
 #include <iomanip>
@@ -15,10 +16,10 @@ const std::array<std::string, 8> prompts = {
     "What is the difference between a river and a lake?", "Count from one to ten."
 };
 
-struct Options {
-    int tokens = 160, threads = 1, batch = 1, repeats = 3, top_k = 40;
-    float temperature = 0.7f, top_p = 0.9f;
-    bool share = true;
+struct Options : Generation {
+    int threads = 1, batch = 1, repeats = 3;
+    bool help = false;
+    bool share = true, bench_inputs = false;
     bool bench = false, check = false, encode = false, one_shot = false;
     std::string prompt, system = system_text, path = "tinyllm.bin";
     std::vector<std::string> requests;
@@ -33,7 +34,9 @@ Options parse(int argc, char** argv) {
             if (++i == argc) throw std::runtime_error("Missing value for " + arg);
             return argv[i];
         };
-        if (arg == "--bench") opt.bench = true;
+        if (arg == "--help" || arg == "-h") opt.help = true;
+        else if (arg == "--bench") opt.bench = true;
+        else if (arg == "--bench-inputs") opt.bench_inputs = true;
         else if (arg == "--no-share-prefix") opt.share = false;
         else if (arg == "--check") opt.check = true;
         else if (arg == "--encode") { opt.encode = true; opt.prompt = value(); }
@@ -44,35 +47,26 @@ Options parse(int argc, char** argv) {
         }
         else if (arg == "--system") opt.system = value();
         else if (arg == "--model") opt.path = value();
-        else if (arg == "--threads") opt.threads = std::stoi(value());
-        else if (arg == "--batch") opt.batch = std::stoi(value());
-        else if (arg == "--repeats") opt.repeats = std::stoi(value());
-        else if (arg == "--temperature") opt.temperature = std::stof(value());
-        else if (arg == "--top-k") opt.top_k = std::stoi(value());
-        else if (arg == "--top-p") opt.top_p = std::stof(value());
-        else if (arg == "--tokens" || arg == "--max-new-tokens") {
-            opt.tokens = std::stoi(value());
-            explicit_length = true;
+        else if (arg == "--threads") opt.threads = integer_value<int>(arg, value());
+        else if (arg == "--batch") opt.batch = integer_value<int>(arg, value());
+        else if (arg == "--repeats") opt.repeats = integer_value<int>(arg, value());
+        else if (arg.starts_with("--")) {
+            set_generation(opt, arg.substr(2), value());
+            if (arg == "--tokens" || arg == "--max-new-tokens") explicit_length = true;
         } else throw std::runtime_error("Unknown option " + arg);
     }
     if (opt.requests.size() > 1 && opt.requests.size() != 2 && opt.requests.size() != 4)
         throw std::runtime_error("Supply 1, 2 or 4 prompts");
     if (opt.bench && !explicit_length) opt.tokens = 32;
-    if (opt.tokens < 1 || opt.repeats < 1 ||
-        opt.threads < 1 || opt.threads > 4 || (opt.batch != 1 && opt.batch != 2 && opt.batch != 4)
-        || opt.top_k < 0 || !std::isfinite(opt.temperature) || opt.temperature < 0 ||
-        !(opt.top_p > 0 && opt.top_p <= 1)) throw std::runtime_error("Invalid inference settings");
+    if (opt.repeats < 1 || opt.threads < 1 || opt.threads > 4 ||
+        (opt.batch != 1 && opt.batch != 2 && opt.batch != 4))
+        throw std::runtime_error("Expected 1-4 threads, batch 1, 2 or 4 and positive repeats");
     return opt;
 }
 
 int greedy(float* logits, const Tokenizer& tok) {
     int vocab = tok.vocab;
-    if (tok.format == Format::Tiny) {
-        for (int i : {0, 1, 3, 4, 5}) logits[i] = -INFINITY;
-    } else {
-        logits[1] = -INFINITY;
-        std::fill(logits+3, logits+17, -INFINITY);
-    }
+    tok.mask(logits);
 #if PI_SDOT
     // Skip blocks that cannot beat the current best. Resolve ties in
     // vocabulary order, exactly like std::max_element.
@@ -93,45 +87,46 @@ int greedy(float* logits, const Tokenizer& tok) {
 #endif
 }
 
-int sample(float* logits, const Tokenizer& tok, const Options& opt, std::mt19937& rng) {
-    int vocab = tok.vocab;
-    int best = greedy(logits, tok);
-    if (opt.temperature == 0) return best;
-    std::vector<int> ids(vocab);
-    std::iota(ids.begin(), ids.end(), 0);
-    int k = opt.top_k ? std::min(opt.top_k, vocab) : vocab;
-    std::partial_sort(ids.begin(), ids.begin()+k, ids.end(),
-                      [&](int a, int b) { return logits[a] > logits[b]; });
-    std::vector<double> weights(k);
-    double sum = 0;
-    for (int i = 0; i < k; ++i) {
-        weights[i] = std::exp((logits[ids[i]] - logits[best]) / opt.temperature);
-        sum += weights[i];
-    }
-    int keep = 0;
-    double mass = 0;
-    while (keep < k && mass < opt.top_p * sum) mass += weights[keep++];
-    return ids[std::discrete_distribution<int>(weights.begin(), weights.begin()+keep)(rng)];
+int sample(float* logits, const Tokenizer& tok, Sampler& sampler, std::span<const int> reply) {
+    sampler.penalize(logits, reply);
+    return sampler.draw(logits, greedy(logits, tok));
 }
 
-void chat(Engine& engine, const Options& opt) {
+void chat(Engine& engine, Options opt) {
     const auto& tok = engine.model.tokenizer;
     const size_t context = engine.model.context;
     const Tokens prefix = tok.initial(opt.system);
     std::vector<Tokens> history;
     Session session(engine.model);
     Session* ptr = &session;
-    std::mt19937 rng(std::random_device{}());
+    Sampler sampler(tok.vocab, opt);
     std::string message = opt.prompt;
+    if (!opt.one_shot) std::cout << "Type /help for chat controls or /settings to see current values.\n";
     while (true) {
         if (!opt.one_shot) {
             std::cout << "You: " << std::flush;
             if (!std::getline(std::cin, message) || message == "/quit") return;
-            if (message == "/reset") { history.clear(); session.length = 0; continue; }
+            if (message == "/reset") {
+                history.clear();
+                session.length = 0;
+                if (opt.seed) sampler.reseed();
+                std::cout << "History cleared.\n";
+                continue;
+            }
             if (message.empty()) continue;
+            if (message.starts_with("//")) message.erase(0, 1);
+            else if (message.front() == '/') {
+                try {
+                    change_generation(opt, sampler, message, engine.model.context);
+                } catch (const std::invalid_argument& e) {
+                    std::cout << e.what() << '\n';
+                }
+                continue;
+            }
         }
         if (tok.format == Format::Completion) session.length = 0;
         Tokens turn = tok.question(message);
+        const size_t reply_start = turn.size();
         if (prefix.size() + turn.size() + opt.tokens > context) {
             if (opt.one_shot) throw std::runtime_error("Prompt exceeds context");
             std::cerr << "Shorten the message or reduce the reply limit.\n";
@@ -154,13 +149,19 @@ void chat(Engine& engine, const Options& opt) {
         std::cout << (tok.format == Format::Completion ? "Completion: " : "Assistant: ") << std::flush;
         for (int i = 0; i < opt.tokens; ++i) {
             if (i) engine.step<1>(&ptr, &token);
-            token = sample(engine.logits, tok, opt, rng);
+            token = sample(engine.logits, tok, sampler, std::span<const int>(turn).subspan(reply_start));
             if (tok.stop(token)) break;
             turn.push_back(token);
             std::cout << tok.pieces[token] << std::flush;
         }
         std::cout << '\n';
         if (tok.format != Format::Completion) {
+            if (tok.format == Format::Qwen) {
+                // Only the newest answer gets the empty thinking block. The
+                // cached keys up to that insertion still describe the history.
+                session.length = int(ids.size() - tok.no_think.size());
+                turn.erase(turn.begin()+reply_start-tok.no_think.size(), turn.begin()+reply_start);
+            }
             tok.finish(turn);
             history.push_back(std::move(turn));
         }
@@ -176,9 +177,9 @@ void answer_batch(Engine& engine, const Options& opt) {
     Session* pointers[N];
     int ids[N];
     bool done[N] = {};
-    std::array<std::string, N> replies;
+    std::array<Tokens, N> replies;
     std::array<Tokens, N> inputs;
-    std::mt19937 rng(std::random_device{}());
+    Sampler sampler(tok.vocab, opt);
     for (int n = 0; n < N; ++n) {
         auto& input = inputs[n];
         input = tok.initial(opt.system);
@@ -193,16 +194,20 @@ void answer_batch(Engine& engine, const Options& opt) {
         if (t) engine.step<N>(pointers, ids);
         for (int n = 0; n < N; ++n) {
             if (done[n]) continue;
-            ids[n] = sample(engine.logits+n*tok.vocab, tok, opt, rng);
+            ids[n] = sample(engine.logits+n*tok.vocab, tok, sampler, replies[n]);
             if (tok.stop(ids[n])) {
                 done[n] = true;
                 --remaining;
             } else {
-                replies[n] += tok.pieces[ids[n]];
+                replies[n].push_back(ids[n]);
             }
         }
     }
-    for (int n = 0; n < N; ++n) std::cout << opt.requests[n] << "\n  " << replies[n] << '\n';
+    for (int n = 0; n < N; ++n) {
+        std::cout << opt.requests[n] << "\n  ";
+        for (int id : replies[n]) std::cout << tok.pieces[id];
+        std::cout << '\n';
+    }
 }
 
 double median(std::vector<double> times) {
@@ -210,20 +215,26 @@ double median(std::vector<double> times) {
     return (times[times.size()/2] + times[(times.size()-1)/2]) * 0.5;
 }
 
-template<int N>
-void benchmark(Engine& engine, const Options& opt) {
-    const auto& tok = engine.model.tokenizer;
-    const size_t context = engine.model.context;
-    std::array<Tokens, 8> inputs, replies;
-    auto sessions = engine.sessions(N);
-    Session* pointers[N];
-    for (int i = 0; i < N; ++i) pointers[i] = &sessions[i];
-    for (int i = 0; i < 8; ++i) {
+std::array<Tokens, 8> benchmark_inputs(const Tokenizer& tok) {
+    std::array<Tokens, 8> inputs;
+    for (size_t i = 0; i < prompts.size(); ++i) {
         inputs[i] = tok.initial(system_text);
         auto turn = tok.question(prompts[i]);
         inputs[i].insert(inputs[i].end(), turn.begin(), turn.end());
-        if (inputs[i].size() + opt.tokens > context) throw std::runtime_error("Benchmark exceeds context");
     }
+    return inputs;
+}
+
+template<int N>
+void benchmark(Engine& engine, const Options& opt) {
+    const auto& tok = engine.model.tokenizer;
+    auto inputs = benchmark_inputs(tok);
+    for (const auto& prompt : inputs)
+        if (prompt.size() + opt.tokens > size_t(engine.model.context)) throw std::runtime_error("Benchmark exceeds context");
+    std::array<Tokens, 8> replies;
+    auto sessions = engine.sessions(N);
+    Session* pointers[N];
+    for (int i = 0; i < N; ++i) pointers[i] = &sessions[i];
     int ids[N] = {};
     engine.step<N>(pointers, ids);
     BenchMetrics usage;
@@ -358,6 +369,15 @@ void check(Engine& engine) {
 int main(int argc, char** argv) {
     try {
         auto opt = parse(argc, argv);
+        if (opt.help) {
+            std::cout << "tinyllm [--model FILE] [--threads 1..4] [--system TEXT] [--prompt TEXT]\n"
+                         "Omit --prompt for interactive chat. Supply 1, 2 or 4 prompts for one-shot mode.\n"
+                         "Use --no-share-prefix for independent batched prefill.\n"
+                         "Diagnostics: --check, --encode TEXT, --bench-inputs, --bench [--batch 1|2|4] [--repeats N]\n"
+                         "The benchmark uses fixed greedy decoding with sampling and penalties disabled.\n\n";
+            show_generation_help();
+            return 0;
+        }
         File file(opt.path.c_str());
         Reader reader{file};
         auto model = std::make_unique<Model>(reader);
@@ -367,6 +387,11 @@ int main(int argc, char** argv) {
         if (opt.encode) {
             for (int id : model->tokenizer.encode(opt.prompt, true)) std::cout << id << ' ';
             std::cout << '\n';
+        } else if (opt.bench_inputs) {
+            for (const auto& prompt : benchmark_inputs(model->tokenizer)) {
+                for (int id : prompt) std::cout << id << ' ';
+                std::cout << '\n';
+            }
         } else if (opt.check) check(*engine);
         else if (opt.bench) {
             if (opt.batch == 4) benchmark<4>(*engine, opt);

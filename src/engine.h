@@ -10,14 +10,18 @@
 #define PI_SDOT 0
 #endif
 
-constexpr int head = 64;
 constexpr int prompt_block = 48;
 struct Shape {
     int dim, width, layers, kv, vocab, context;
+    int query = dim, head = 64;
+    bool qk_norm = false;
+    constexpr float epsilon() const { return qk_norm ? 1e-6f : 1e-5f; }
 };
 constexpr Shape tiny{640, 1792, 20, 128, 16384, 1024};
 constexpr Shape smol{576, 1536, 30, 192, 49152, 2048};
-constexpr int max_width = std::max(tiny.width, smol.width);
+constexpr Shape smol360{960, 2560, 32, 320, 49152, 2048};
+constexpr Shape qwen{1024, 3072, 28, 1024, 151936, 2048, 2048, 128, true};
+constexpr int max_width = qwen.width;
 
 struct Matrix {
     const int8_t* weights;
@@ -27,12 +31,15 @@ struct Matrix {
 };
 
 struct Block {
-    const float* attn_norm;
+    const float *attn_norm, *q_norm, *k_norm;
     Matrix qkv, proj;
     const float* ffn_norm;
     Matrix gate_up, down;
-    Block(Reader& r, int dim, int kv, int width) : attn_norm(r.take<float>(dim)), qkv(r, dim + 2*kv, dim),
-        proj(r, dim, dim), ffn_norm(r.take<float>(dim)), gate_up(r, 2*width, dim), down(r, dim, width) {}
+    Block(Reader& r, Shape s) : attn_norm(r.take<float>(s.dim)),
+        q_norm(s.qk_norm ? r.take<float>(s.head) : nullptr),
+        k_norm(s.qk_norm ? r.take<float>(s.head) : nullptr),
+        qkv(r, s.query + 2*s.kv, s.dim), proj(r, s.dim, s.query), ffn_norm(r.take<float>(s.dim)),
+        gate_up(r, 2*s.width, s.dim), down(r, s.dim, s.width) {}
 };
 
 struct Model : Shape {
@@ -47,19 +54,24 @@ struct Model : Shape {
     static Header header(Reader& r) {
         const auto* h = r.take<uint8_t>(64);
         if (!std::memcmp(h, "TINYPI01", 8)) return {tiny, Format::Tiny, false, false};
-        if (!std::memcmp(h, "SMOLPI01", 8) && h[8] <= 1 && h[9] <= 1 && h[10] <= 1)
-            return {smol, h[8] ? Format::ChatML : Format::Completion, bool(h[9]), bool(h[10])};
+        if (h[8] <= 1 && h[9] <= 1 && h[10] <= 1) {
+            const auto format = h[8] ? Format::ChatML : Format::Completion;
+            if (!std::memcmp(h, "SMOLPI01", 8)) return {smol, format, bool(h[9]), bool(h[10])};
+            if (!std::memcmp(h, "SMOLPI02", 8)) return {smol360, format, bool(h[9]), bool(h[10])};
+            if (!std::memcmp(h, "QWENPI01", 8) && h[8])
+                return {qwen, Format::Qwen, bool(h[9]), bool(h[10])};
+        }
         throw std::runtime_error("Wrong model format");
     }
     static std::vector<Block> read_blocks(Reader& r, Shape s) {
         std::vector<Block> blocks;
-        for (int i = 0; i < s.layers; ++i) blocks.emplace_back(r, s.dim, s.kv, s.width);
+        for (int i = 0; i < s.layers; ++i) blocks.emplace_back(r, s);
         return blocks;
     }
     explicit Model(Reader& r) : Model(r, header(r)) {}
     Model(Reader& r, Header h) : Shape(h.shape), rotate_inputs(h.rotate),
         embedding(h.shared ? nullptr : r.take<float>(vocab * dim)),
-        cosine(r.take<float>(context * 32)), sine(r.take<float>(context * 32)), blocks(read_blocks(r, h.shape)),
+        cosine(r.take<float>(context * (head/2))), sine(r.take<float>(context * (head/2))), blocks(read_blocks(r, h.shape)),
         norm(r.take<float>(dim)), output(r, vocab, dim), tokenizer(r, vocab, h.format) {
         if (r.offset != r.file.size) throw std::runtime_error("Unexpected export length");
     }
@@ -77,8 +89,7 @@ struct Model : Shape {
     }
 };
 
-template<int dim>
-inline void normalize(const float* x, const float* weights, float* out) {
+inline void normalize(const float* x, const float* weights, float* out, int dim, float eps) {
     float sum = 0;
 #if PI_SDOT
     float32x4_t acc = vdupq_n_f32(0);
@@ -90,7 +101,7 @@ inline void normalize(const float* x, const float* weights, float* out) {
 #else
     for (int i = 0; i < dim; ++i) sum += x[i]*x[i];
 #endif
-    float scale = 1.f / std::sqrt(sum / dim + 1e-5f);
+    float scale = 1.f / std::sqrt(sum / dim + eps);
     for (int i = 0; i < dim; ++i) out[i] = x[i] * scale * weights[i];
 }
 
@@ -211,27 +222,28 @@ void project(const Matrix& m, int rows, int cols, float* input, float* output, W
             }
         }
     };
-    // 12 tiles divide evenly across the four cores for every SmolLM
-    // projection, with no shared output cache lines at chunk boundaries.
+    // Give each worker multiples of a full output cache line.
     if constexpr (N) team.distribute(rows/4, 12, stripe);
     else team.run(rows/4, stripe);
 }
 
+template<int head>
 inline void rotate(float* x, int size, const float* cosine, const float* sine) {
+    constexpr int half = head/2;
     for (int base = 0; base < size; base += head) {
         float* p = x+base;
 #if PI_SDOT
-        for (int i = 0; i < 32; i += 4) {
-            auto a = vld1q_f32(p+i), b = vld1q_f32(p+i+32);
+        for (int i = 0; i < half; i += 4) {
+            auto a = vld1q_f32(p+i), b = vld1q_f32(p+i+half);
             auto cs = vld1q_f32(cosine+i), sn = vld1q_f32(sine+i);
             vst1q_f32(p+i, vsubq_f32(vmulq_f32(a,cs), vmulq_f32(b,sn)));
-            vst1q_f32(p+i+32, vaddq_f32(vmulq_f32(b,cs), vmulq_f32(a,sn)));
+            vst1q_f32(p+i+half, vaddq_f32(vmulq_f32(b,cs), vmulq_f32(a,sn)));
         }
 #else
-        for (int i = 0; i < 32; ++i) {
-            float a = p[i], b = p[i+32];
+        for (int i = 0; i < half; ++i) {
+            float a = p[i], b = p[i+half];
             p[i] = a*cosine[i] - b*sine[i];
-            p[i+32] = b*cosine[i] + a*sine[i];
+            p[i+half] = b*cosine[i] + a*sine[i];
         }
 #endif
     }
@@ -260,12 +272,17 @@ struct Session {
     int length = 0;
 };
 
-template<int dim, int kv>
-inline void store_kv(float* qkv, CacheValue* history, int pos, const Model& model) {
-    const auto* cs = model.cosine + pos*32;
-    const auto* sn = model.sine + pos*32;
-    rotate(qkv, dim, cs, sn);
-    rotate(qkv + dim, kv, cs, sn);
+template<Shape S>
+inline void store_kv(float* qkv, CacheValue* history, int pos, const Model& model, const Block& block) {
+    constexpr int head = S.head, dim = S.query, kv = S.kv;
+    const auto* cs = model.cosine + pos*(head/2);
+    const auto* sn = model.sine + pos*(head/2);
+    if constexpr (S.qk_norm) {
+        for (int i = 0; i < dim + kv; i += head)
+            normalize(qkv+i, i < dim ? block.q_norm : block.k_norm, qkv+i, head, S.epsilon());
+    }
+    rotate<head>(qkv, dim, cs, sn);
+    rotate<head>(qkv + dim, kv, cs, sn);
     auto* dst = history + pos*2*kv;
 #if defined(TINYLLM_FP16_KV)
     for (int i = 0; i < 2*kv; i += 4)
@@ -275,7 +292,7 @@ inline void store_kv(float* qkv, CacheValue* history, int pos, const Model& mode
 #endif
 }
 
-template<int dim, int kv, int context>
+template<int dim, int kv, int context, int head = 64>
 inline void attention(const float* qkv, const CacheValue* history, int pos, float* out,
                       int begin = 0, int end = dim/head) {
     float scores[context];
@@ -294,7 +311,7 @@ inline void attention(const float* qkv, const CacheValue* history, int pos, floa
 #else
             for (int j = 0; j < head; ++j) sum += q[j]*k[j];
 #endif
-            scores[t] = sum * 0.125f;
+            scores[t] = sum * (1.f / std::sqrt(float(head)));
             peak = std::max(peak, scores[t]);
         }
         float total = 0;
@@ -320,7 +337,7 @@ inline void attention(const float* qkv, const CacheValue* history, int pos, floa
 #if PI_SDOT && !defined(TINYLLM_NO_TILE)
 // Four adjacent queries in the same session share one traversal of each
 // head's history. Preserve the scalar kernel's accumulation order.
-template<int dim, int kv, int context>
+template<int dim, int kv, int context, int head = 64>
 inline void attention_four(const float* qkv, const CacheValue* history, int pos, float* out) {
     constexpr int stride = dim+2*kv;
     alignas(64) float scores[4][context];
@@ -337,7 +354,7 @@ inline void attention_four(const float* qkv, const CacheValue* history, int pos,
                     acc[i] = vfmaq_f32(acc[i], key, vld1q_f32(q+i*stride+j));
             }
             for (int i = 0; i < 4; ++i) {
-                float score = vaddvq_f32(acc[i]) * 0.125f;
+                float score = vaddvq_f32(acc[i]) * (1.f / std::sqrt(float(head)));
                 scores[i][t] = score;
                 if (t <= pos+i) peaks[i] = std::max(peaks[i], score);
             }
@@ -375,12 +392,12 @@ struct Engine {
     const Model& model;
     Workers team;
     Engine(const Model& m, int threads) : model(m), team(threads) {}
-    static constexpr int max_dim = std::max(tiny.dim, smol.dim);
-    static constexpr int max_qkv = std::max(tiny.dim + 2*tiny.kv, smol.dim + 2*smol.kv);
-    alignas(64) float x[prompt_block*max_dim], temp[prompt_block*max_dim], y[prompt_block*max_dim];
+    static constexpr int max_dim = qwen.dim, max_query = qwen.query, max_vocab = qwen.vocab;
+    static constexpr int max_qkv = qwen.query + 2*qwen.kv;
+    alignas(64) float x[prompt_block*max_dim], temp[prompt_block*max_query], y[prompt_block*max_dim];
     alignas(64) float qkv[prompt_block*max_qkv], gates[prompt_block*2*max_width], hidden[prompt_block*max_width];
     alignas(64) float last[4*max_dim];
-    alignas(64) float logits[4*std::max(tiny.vocab, smol.vocab)];
+    alignas(64) float logits[4*max_vocab];
 
     template<int N>
     void step(Session** sessions, const int* ids) {
@@ -392,13 +409,18 @@ private:
     template<int N>
     void dispatch(Session** sessions, const int* ids, int count) {
         if (model.tokenizer.format == Format::Tiny) forward<N, tiny>(sessions, ids, count);
+        else if (model.qk_norm) forward<N, qwen>(sessions, ids, count);
+        else if (model.dim == smol360.dim) forward<N, smol360>(sessions, ids, count);
         else forward<N, smol>(sessions, ids, count);
     }
 
     template<int N, Shape S>
     void forward(Session** sessions, const int* ids, int count) {
         constexpr int dim = S.dim, width = S.width, kv = S.kv, context = S.context;
-        constexpr int stride = dim+2*kv;
+        constexpr int query = S.query, head = S.head, stride = query+2*kv;
+        static_assert(dim <= max_dim && query <= max_query && stride <= max_qkv && width <= max_width);
+        static_assert(S.vocab <= max_vocab && S.vocab%32 == 0 && width%64 == 0 && dim%64 == 0);
+        static_assert(query%64 == 0 && query%kv == 0 && kv%head == 0 && head%8 == 0);
         int positions[prompt_block];
         for (int n = 0; n < count; ++n) {
             if (sessions[n]->length >= context || ids[n] < 0 || ids[n] >= S.vocab)
@@ -409,21 +431,21 @@ private:
         for (int l = 0; l < S.layers; ++l) {
             const auto& b = model.blocks[l];
             auto history = [&](int n) { return sessions[n]->cache.get()+l*context*2*kv; };
-            for (int i = 0; i < count*dim; i += dim) normalize<dim>(x+i, b.attn_norm, temp+i);
+            for (int i = 0; i < count*dim; i += dim) normalize(x+i, b.attn_norm, temp+i, dim, S.epsilon());
             project<N>(b.qkv, stride, dim, temp, qkv, team, model.rotate_inputs, count);
             // Populate every key/value first. Queries can then run in parallel
             // because each one reads only through its own causal position.
             for (int n = 0; n < count; ++n)
-                store_kv<dim, kv>(qkv+n*stride, history(n), positions[n], model);
+                store_kv<S>(qkv+n*stride, history(n), positions[n], model, b);
 #if PI_SDOT && !defined(TINYLLM_NO_TILE)
             if (!N && count >= 4 && positions[0] >= 48) {
                 team.each((count+3)/4, [&](int block) {
                     int n = block*4;
                     if (n+3 < count && sessions[n] == sessions[n+3] && positions[n+3] == positions[n]+3) {
-                        attention_four<dim, kv, context>(qkv+n*stride, history(n), positions[n], temp+n*dim);
+                        attention_four<query, kv, context, head>(qkv+n*stride, history(n), positions[n], temp+n*query);
                     } else {
                         for (int i = n; i < std::min(count,n+4); ++i)
-                            attention<dim, kv, context>(qkv+i*stride, history(i), positions[i], temp+i*dim);
+                            attention<query, kv, context, head>(qkv+i*stride, history(i), positions[i], temp+i*query);
                     }
                 });
             } else
@@ -431,13 +453,13 @@ private:
 #if !defined(TINYLLM_NO_HEADS)
             // A single decode position otherwise leaves the other cores idle.
             if (count < 4 && positions[0] >= 64) {
-                constexpr int heads = dim/head;
+                constexpr int heads = query/head;
                 team.run(count*heads, [&](int begin, int end) {
                     while (begin < end) {
                         int n = begin / heads;
                         int next = std::min(end, (n+1)*heads);
-                        attention<dim, kv, context>(qkv+n*stride, history(n), positions[n],
-                                                    temp+n*dim, begin-n*heads, next-n*heads);
+                        attention<query, kv, context, head>(qkv+n*stride, history(n), positions[n],
+                                                    temp+n*query, begin-n*heads, next-n*heads);
                         begin = next;
                     }
                 });
@@ -445,12 +467,12 @@ private:
 #endif
             {
                 team.each(count, [&](int n) {
-                    attention<dim, kv, context>(qkv+n*stride, history(n), positions[n], temp+n*dim);
+                    attention<query, kv, context, head>(qkv+n*stride, history(n), positions[n], temp+n*query);
                 });
             }
-            project<N>(b.proj, dim, dim, temp, y, team, model.rotate_inputs, count);
+            project<N>(b.proj, dim, query, temp, y, team, model.rotate_inputs, count);
             for (int i = 0; i < count*dim; ++i) x[i] += y[i];
-            for (int i = 0; i < count*dim; i += dim) normalize<dim>(x+i, b.ffn_norm, temp+i);
+            for (int i = 0; i < count*dim; i += dim) normalize(x+i, b.ffn_norm, temp+i, dim, S.epsilon());
             project<N>(b.gate_up, 2*width, dim, temp, gates, team, model.rotate_inputs, count);
             // Even a single decoding stream has enough SwiGLU work for
             // all cores. Split at 64-channel boundaries within each token.
@@ -469,8 +491,7 @@ private:
     template<int N>
     void emit(const float* states) {
         for (int i = 0; i < N*model.dim; i += model.dim) {
-            if (model.dim == tiny.dim) normalize<tiny.dim>(states+i, model.norm, temp+i);
-            else normalize<smol.dim>(states+i, model.norm, temp+i);
+            normalize(states+i, model.norm, temp+i, model.dim, model.epsilon());
         }
         project<N>(model.output, model.vocab, model.dim, temp, logits, team);
     }

@@ -1,5 +1,7 @@
 # Raspberry Pi 5 benchmarks
 
+See [SmolLM2 360M and Qwen3 0.6B](models/README.md) for the preliminary four-thread comparison with llama.cpp, including replies and power telemetry.
+
 **Overclocked Raspberry Pi 5 (2.7 GHz reported by Linux).** Linux CPU frequency scaling lists 2.70 GHz as the maximum. The Pi firmware is configured for 2.65 GHz (`arm_freq=2650`) and a live ARM clock reading was 2.65 GHz. Treat these as overclocked results. Actual frequency can fall under load.
 
 See [four-core performance and CPU efficiency](pi5-four-core.md) for the current engine. The measurements below cover the [original release](https://github.com/patrickp02/tinyllm-engine/tree/b259d49fa825ce7c94a576b4c209f653e19c8d8f).
